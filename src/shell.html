@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'">
+<meta name="application-name" content="3D打印耗材管家">
+<meta name="theme-color" content="#8b191e">
+<title>3D打印耗材管家</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%238c171b'/%3E%3Cg fill='none' stroke='%23ffda79' stroke-width='3'%3E%3Ccircle cx='19' cy='19' r='13'/%3E%3Ccircle cx='19' cy='19' r='5'/%3E%3Cpath d='M18 32h17'/%3E%3C/g%3E%3C/svg%3E">
+<style>@@STYLES@@</style>
+</head>
+<body>
+<div id="fm-studio" lang="zh-CN" aria-label="3D打印耗材管家">
+<header class="fm-header">
+  <svg class="fm-filament" viewBox="0 0 860 92" preserveAspectRatio="none" fill="none" aria-hidden="true">
+    <defs><linearGradient id="wire" x1="0" x2="1" y1="0" y2="0"><stop stop-color="#fba844" stop-opacity="0"/><stop offset=".36" stop-color="#ffc071" stop-opacity=".7"/><stop offset=".68" stop-color="#ffe991" stop-opacity=".55"/><stop offset="1" stop-color="#ffce72" stop-opacity=".15"/></linearGradient></defs>
+    <g stroke="url(#wire)" stroke-width=".95">@@WIRES@@</g>
+  </svg>
+  <div class="fm-mast">
+    <button class="fm-logo" type="button" data-home aria-label="3D打印耗材管家，回到耗材总览">
+      <svg class="fm-mark" viewBox="0 0 56 52" fill="none" aria-hidden="true">
+        <defs><linearGradient id="brass" x1="0" x2="0.85" y1="0" y2="1"><stop stop-color="#fff7c0"/><stop offset=".45" stop-color="#ffd968"/><stop offset="1" stop-color="#ffb63e"/></linearGradient></defs>
+        <path d="M24 46.5H49Q53 46.5 53 43Q53 39.5 49 39.5H46" stroke="url(#brass)" stroke-width="3.3" stroke-linecap="round"/>
+        <g class="fm-disc">
+          <circle cx="24" cy="25" r="21.3" fill="#78171b" stroke="url(#brass)" stroke-width="3.5"/>
+          <circle cx="24" cy="25" r="16.9" stroke="#ffd884" stroke-width="1.1" opacity=".85"/>
+          <circle cx="24" cy="25" r="7.8" stroke="url(#brass)" stroke-width="3.4"/>
+          <path d="M19 12.3A14 14 0 0 1 29 12.3 M19 37.7A14 14 0 0 0 29 37.7" stroke="url(#brass)" stroke-width="3.7" stroke-linecap="round" id="slots"/>
+          <use href="#slots" transform="rotate(60 24 25)"/><use href="#slots" transform="rotate(120 24 25)"/>
+          <circle cx="24" cy="25" r="2.5" fill="url(#brass)"/>
+        </g>
+      </svg>
+      <span class="fm-wordmark"><b>3D</b>打印耗材管家</span>
+    </button>
+    <nav class="fm-links" aria-label="功能">
+      <button data-view="catalog" aria-pressed="true"><span><svg class="fm-navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8Z"/><path d="m2 12 10 5 10-5M2 16l10 5 10-5"/></svg>耗材总览</span></button>
+      <button data-view="prices" aria-pressed="false"><span><svg class="fm-navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21a3.5 3.5 0 0 1-3.5-3.5V3h7v14.5A3.5 3.5 0 0 1 6 21Zm-.1-3.5h.2M3 8h6"/><path d="m10 10 5.5-5.5 4.6 4.6-11 10.8M15 15h6.5v6H6"/></svg>分色报价</span></button>
+      <button data-view="compare" aria-pressed="false"><span><svg class="fm-navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h6v12H3zM15 4h6v16h-6zM12 2v20"/></svg>耗材对比<span class="fm-count" id="fm-count" hidden></span></span></button>
+      <span class="fm-track" aria-hidden="true"></span>
+    </nav>
+    <div class="fm-source">
+      <button id="fm-src" data-view="sync" aria-pressed="false" aria-label="数据与同步" title="数据与同步">
+        <svg class="fm-navicon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5.2" rx="7.8" ry="3.2"/><path d="M4.2 5.2v13.2a7.8 3.2 0 0 0 15.6 0V5.2M4.2 12a7.8 3.2 0 0 0 15.6 0"/></svg>
+        <span id="fm-status">正在读取</span>
+        <svg class="fm-navicon fm-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
+      <button class="fm-connect" data-io="quick" id="fm-quick">
+        <svg class="fm-navicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6M4 14a8 8 0 0 0 14 4l3-3m0 6v-6h-6"/></svg>
+        <span id="fm-qname">立即同步</span>
+      </button>
+    </div>
+  </div>
+</header>
+<main id="fm-space"></main>
+<div class="fm-a11y" id="fm-live" aria-live="polite"></div>
+<div class="fm-flash" role="status" hidden id="fm-flash"></div>
+<div class="fm-tooltip" id="fm-tooltip" role="tooltip" hidden></div>
+<noscript>请在启用 JavaScript 的浏览器中打开此网页。</noscript>
+</div>
+<script>
+@@PARSER@@
+</script>
+<script>
+@@PROGRAM@@
+</script>
+</body>
+</html>

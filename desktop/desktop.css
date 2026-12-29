@@ -1,0 +1,21 @@
+#fm-studio .fm-start{max-width:635px;margin:clamp(30px,7vh,100px) auto;padding:clamp(25px,5vw,58px) 20px;text-align:center;line-height:1.7}
+#fm-studio .fm-start h2{font-size:clamp(17px,2vw,21px);font-weight:700}
+#fm-studio .fm-boot-icon{display:inline-grid;place-items:center;width:56px;height:56px;background:#ffefbd;border:1px solid #ffdb8c;color:#831b16;border-radius:16px;margin:0 auto 12px}
+#fm-studio .fm-boot-icon svg{width:28px;height:28px}
+#fm-studio .fm-start .fm-sourcefile{color:#88221c;font-size:14px;font-weight:600;margin-top:4px}
+#fm-studio .fm-start p{font-size:13px;color:var(--gray);margin:8px auto 0;max-width:35em}
+#fm-studio .fm-start button{margin-top:20px}
+#fm-studio #fm-src:disabled{opacity:.9}
+#fm-studio .fm-header .fm-logo:disabled{opacity:1}
+#fm-studio #fm-src[data-health=broken]{background:#71101a;color:#fff5cf}
+#fm-studio .fm-header #fm-quick{min-width:104px}
+@container fm (max-width:452px){#fm-studio .fm-header #fm-quick{min-width:0}}
+#fm-studio .fm-boot-actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+#fm-studio .fm-demo{background:#fff6de;border:1px solid #ecd49b;color:#6a411c;border-radius:9px;font-size:13px;line-height:1.5}
+#fm-studio .fm-demo b{color:#951c20}
+#fm-studio .fm-demo .fm-link{flex-shrink:0;white-space:nowrap}
+#fm-studio .fm-spec b{word-break:keep-all;overflow-wrap:anywhere}
+@container fm (max-width:480px){
+ #fm-studio .fm-spec b{font-size:12px}
+ #fm-studio .fm-demo{font-size:12px}
+}

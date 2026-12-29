@@ -1,0 +1,338 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+[assembly:AssemblyTitle("3D打印耗材管家")]
+[assembly:AssemblyProduct("3D打印耗材管家")]
+[assembly:AssemblyDescription("自动只读打开桌面耗材整理表")]
+
+namespace FilamentManager {
+ internal sealed class Workbook {
+    internal const string FileName = "3D打印耗材整理表.xlsx";
+    internal const int SizeLimit = 48 * 1024 * 1024;
+    readonly string path;
+    FileSystemWatcher watcher;
+    long counter;
+    public Workbook(string desktop, bool monitor = true) {
+        if (String.IsNullOrWhiteSpace(desktop) || !Path.IsPathRooted(desktop))
+            throw new DirectoryNotFoundException("无法定位 Windows 桌面。");
+        path = Path.Combine(desktop, FileName);
+        if (!monitor) return;
+        // Watching and periodic file metadata checks work independently. No write access.
+        try {
+            watcher = new FileSystemWatcher(desktop, FileName);
+            watcher.IncludeSubdirectories = false;
+            watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName | NotifyFilters.CreationTime;
+            watcher.Changed += Changed;
+            watcher.Created += Changed;
+            watcher.Deleted += Changed;
+            watcher.Renamed += delegate { Signal(); };
+            watcher.Error += delegate { Signal(); };
+            watcher.EnableRaisingEvents = true;
+        } catch { Close(); }
+    }
+    public void Signal() { Interlocked.Increment(ref counter); }
+    void Changed(object sender, FileSystemEventArgs e) { Signal(); }
+    public void Close() { if(watcher!=null) { watcher.Dispose(); watcher=null; } }
+    public string Stamp() {
+        try {
+            var info = new FileInfo(path);
+            info.Refresh();
+            if (!info.Exists) return "missing";
+            if (info.Length > SizeLimit) return "large";
+            if (info.Length == 0) return "empty";
+            return info.LastWriteTimeUtc.Ticks.ToString("x") + "-" + info.Length.ToString("x") + "-" + Interlocked.Read(ref counter).ToString("x");
+        } catch (UnauthorizedAccessException) { return "denied"; }
+          catch (IOException) { return "busy"; }
+    }
+    public byte[] Read(out string revision) {
+        revision=Stamp();
+        if(revision.IndexOf('-') < 0) return null;
+        try {
+            byte[] buffer;
+            // Do not change Workbook attributes, block Excel's Save As or request write privileges.
+            using(var file = new FileStream(path, FileMode.Open, FileAccess.Read,
+              FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan)) {
+                long length=file.Length;
+                if(length<=0 || length>SizeLimit) { revision = length<=0 ? "empty" : "large";return null; }
+                buffer=new byte[(int)length];
+                int done=0;
+                while(done<buffer.Length) {
+                    int n=file.Read(buffer,done,buffer.Length-done);
+                    if(n<=0){revision="busy";return null;}
+                    done+=n;
+                }
+                if(file.Length!=length){revision="busy";return null;}
+            }
+            if(revision!=Stamp()){revision="busy";return null;}
+            return buffer;
+        } catch (FileNotFoundException) {revision="missing";}
+          catch (DirectoryNotFoundException) {revision="missing";}
+          catch (UnauthorizedAccessException) {revision="denied";}
+          catch (IOException) {revision="busy";}
+        return null;
+    }
+ }
+
+ internal sealed class LocalApp : IDisposable {
+    static readonly Encoding UTF8 = new UTF8Encoding(false);
+    readonly Workbook source;
+    readonly string exampleFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "examples");
+    readonly byte[] page;
+    readonly TcpListener listener;
+    readonly string host, origin, route;
+    readonly Semaphore slots=new Semaphore(20,20);
+    readonly Semaphore streams=new Semaphore(8,8);
+    readonly Semaphore books=new Semaphore(2,2);
+    readonly ManualResetEvent closing=new ManualResetEvent(false);
+    readonly Stopwatch age=Stopwatch.StartNew();
+    long lastVisit;
+    int viewers;
+    public string Url {get {return origin+route;}}
+    public bool InUse {get {return Interlocked.CompareExchange(ref viewers,0,0)>0;}}
+    public LocalApp(string desktop) {
+        using(var file=Assembly.GetExecutingAssembly().GetManifestResourceStream("Manager.Page"))
+        using(var output=new MemoryStream()) {
+            if(file==null) throw new InvalidOperationException("应用资源缺失。");
+            file.CopyTo(output); page=output.ToArray();
+        }
+        source=new Workbook(desktop);
+        var token=new byte[24];
+        using(var random=RandomNumberGenerator.Create()){random.GetBytes(token);}
+        route="/"+BitConverter.ToString(token).Replace("-","").ToLowerInvariant()+"/";
+        listener=new TcpListener(IPAddress.Loopback,0);
+        listener.ExclusiveAddressUse=true;
+        listener.Start(32);
+        host="127.0.0.1:"+((IPEndPoint)listener.LocalEndpoint).Port.ToString(CultureInfo.InvariantCulture);
+        origin="http://"+host;
+        Visit();
+        new Thread(Accept) {IsBackground=true,Name="本机耗材页"}.Start();
+    }
+    public void Visit(){Interlocked.Exchange(ref lastVisit,age.ElapsedMilliseconds);}
+    public void Reload(){Visit();source.Signal();}
+    public bool Done() {
+        return closing.WaitOne(0)||(!InUse && age.ElapsedMilliseconds-Interlocked.Read(ref lastVisit)>=60000L);
+    }
+    public void Quit(){closing.Set();}
+    public void Dispose(){
+        closing.Set();
+        listener.Stop();
+        source.Close();
+    }
+    void Accept() {
+        while(!closing.WaitOne(0)){
+            try{
+                var c=listener.AcceptTcpClient();
+                if(!slots.WaitOne(0)){c.Close();continue;}
+                ThreadPool.QueueUserWorkItem(Serve,c);
+            }catch(ObjectDisposedException){return;}
+             catch(SocketException){if(closing.WaitOne(200))return;}
+        }
+    }
+
+    static string HeaderLine(NetworkStream s, ref int remaining){
+        var b=new StringBuilder();
+        while(--remaining>0 && b.Length<=8192){
+            int v=s.ReadByte();
+            if(v<0)throw new EndOfStreamException();
+            if(v==10) return b.ToString().TrimEnd('\r');
+            if(v!=13 && v!=9 && (v<32||v>126))throw new InvalidDataException();
+            b.Append((char)v);
+        }
+        throw new InvalidDataException();
+    }
+    const string SharedHeaders=
+        "Cache-Control: private, no-store, max-age=0\r\n"+
+        "Pragma: no-cache\r\n"+
+        "X-Content-Type-Options: nosniff\r\n"+
+        "X-Frame-Options: DENY\r\n"+
+        "Referrer-Policy: no-referrer\r\n"+
+        "Cross-Origin-Resource-Policy: same-origin\r\n"+
+        "Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=()\r\n"+
+        "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n";
+    static void Write(NetworkStream stream,string payload) {
+        byte[] bytes=UTF8.GetBytes(payload);
+        stream.Write(bytes,0,bytes.Length);
+    }
+    static void Send(NetworkStream stream,string code,string type,byte[] bytes,string more="") {
+        Write(stream,"HTTP/1.1 "+code+"\r\n"+SharedHeaders+"Content-Type: "+type+"\r\n"+more+
+            "Content-Length: "+bytes.Length.ToString(CultureInfo.InvariantCulture)+"\r\nConnection: close\r\n\r\n");
+        if(bytes.Length>0)stream.Write(bytes,0,bytes.Length);
+    }
+    static void Reject(NetworkStream stream){
+        Send(stream,"404 Not Found","text/plain; charset=utf-8",UTF8.GetBytes("Not found"));
+    }
+    void Serve(object state) {
+        var c=(TcpClient)state;
+        try{
+            c.NoDelay=true; c.ReceiveTimeout=2800;c.SendTimeout=5000;
+            var endpoint=c.Client.RemoteEndPoint as IPEndPoint;
+            if(endpoint==null||!IPAddress.IsLoopback(endpoint.Address))return;
+            using(NetworkStream s=c.GetStream()){
+                int left=24576;long until=age.ElapsedMilliseconds+4000;
+                var first=HeaderLine(s,ref left).Split(' ');
+                if(first.Length!=3||first[0]!="GET"||(first[2]!="HTTP/1.1"&&first[2]!="HTTP/1.0")||
+                    !first[1].StartsWith(route,StringComparison.Ordinal)){Reject(s);return;}
+                string request=first[1].Substring(route.Length);
+                var headers=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                for(;;){
+                    if(age.ElapsedMilliseconds>until) return;
+                    string line=HeaderLine(s,ref left);
+                    if(line.Length==0)break;
+                    int pos=line.IndexOf(':');
+                    if(pos<1 || headers.Count>=100){Reject(s);return;}
+                    string name=line.Substring(0,pos).Trim(),value=line.Substring(pos+1).Trim();
+                    if(headers.ContainsKey(name)){Reject(s);return;}
+                    headers.Add(name,value);
+                }
+                string originValue,hostValue,site;
+                if(!headers.TryGetValue("Host",out hostValue)||hostValue!=host||
+                   (headers.TryGetValue("Origin",out originValue)&&originValue!=origin)||
+                   (headers.TryGetValue("Sec-Fetch-Site",out site)&&site!="same-origin"&&site!="none")||
+                   headers.ContainsKey("Transfer-Encoding")||headers.ContainsKey("Content-Length")){
+                   Reject(s);return;
+                }
+                switch(request){
+                    case "":
+                        Visit();Send(s,"200 OK","text/html; charset=utf-8",page);break;
+                    case "state":
+                        Visit();Send(s,"200 OK","text/plain; charset=utf-8",UTF8.GetBytes(source.Stamp()));break;
+                    case "example":
+                    case "book":
+                        Visit();
+                        if(!books.WaitOne(1500)){Send(s,"503 Service Unavailable","text/plain",UTF8.GetBytes("busy"));break;}
+                        try{
+                            // The optional, read-only example is requested only by an explicit action.
+                            Workbook book = request == "example" ? new Workbook(exampleFolder, false) : source;
+                            string revision;
+                            byte[] body=book.Read(out revision);
+                            if(body==null) Send(s,"503 Service Unavailable","text/plain; charset=utf-8",UTF8.GetBytes(revision));
+                            else Send(s,"200 OK","application/octet-stream",body,"X-Workbook-Revision: "+revision+"\r\n");
+                        }finally{books.Release();}
+                        break;
+                    case "watch":
+                        Watch(c,s);break;
+                    default: Reject(s);break;
+                }
+            }
+        }catch(Exception ex) {
+           if(ex is OutOfMemoryException||ex is StackOverflowException)throw;
+        }finally{c.Close();slots.Release();}
+    }
+
+    void Watch(TcpClient client,NetworkStream stream) {
+        if(!streams.WaitOne(0)){Send(stream,"503 Service Unavailable","text/plain",UTF8.GetBytes("busy"));return;}
+        Interlocked.Increment(ref viewers); Visit();
+        try {
+            Write(stream,"HTTP/1.1 200 OK\r\n"+SharedHeaders+"Content-Type: text/event-stream; charset=utf-8\r\nConnection: close\r\n\r\nretry: 1800\n\n");
+            string old="";long pulse=0;
+            while(!closing.WaitOne(0)){
+                if(client.Client.Poll(0,SelectMode.SelectRead)) break;
+                string id=source.Stamp();
+                if(id!=old){Write(stream,"data: "+id+"\n\n");old=id;pulse=age.ElapsedMilliseconds;}
+                else if(age.ElapsedMilliseconds-pulse>=9500){Write(stream,": active\n\n");pulse=age.ElapsedMilliseconds;}
+                if(closing.WaitOne(650))break;
+            }
+        }finally{Visit();Interlocked.Decrement(ref viewers);streams.Release();}
+    }
+ }
+
+ internal static class Program {
+    const string Title="3D打印耗材管家";
+    static string DesktopDirectory(){
+        return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolderOption.DoNotVerify);
+    }
+    static string InstallationKey(){
+        var folder=Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).ToUpperInvariant();
+        using(var hasher=SHA256.Create()){
+            var digest=hasher.ComputeHash(Encoding.UTF8.GetBytes(folder+"\n"+Environment.UserName));
+            return @"Local\FilamentLocal."+BitConverter.ToString(digest,0,10).Replace("-","");
+        }
+    }
+    static void OpenBrowser(string url){
+        // Application mode creates a dedicated window, without taking over any existing tab.
+        foreach (var browser in new[]{@"Google\Chrome\Application\chrome.exe", @"Microsoft\Edge\Application\msedge.exe"})
+        foreach(var id in new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86,Environment.SpecialFolder.LocalApplicationData}){
+            string basePath=Environment.GetFolderPath(id);
+            if(String.IsNullOrEmpty(basePath))continue;
+            string exe=Path.Combine(basePath,browser);
+            if(!File.Exists(exe))continue;
+            try{
+                Process.Start(new ProcessStartInfo(exe,"--app="+url) {UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(exe)});
+                return;
+            }catch(System.ComponentModel.Win32Exception){}
+        }
+        Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
+    }
+
+    // Inspection launches never touch the desktop UI. A required folder holds a fixture with
+    // the same fixed filename. Requests cannot change the folder or the workbook name.
+    static int Inspect(string[] args){
+        if(args.Length!=2 || String.IsNullOrWhiteSpace(args[1])) return 2;
+        string folder=Path.GetFullPath(args[1]);
+        using(var app=new LocalApp(folder)){
+            var output=new StreamWriter(Console.OpenStandardOutput(),Encoding.ASCII){AutoFlush=true};
+            output.WriteLine(app.Url);
+            var input=new Thread(delegate(){
+                try{
+                    var r=new StreamReader(Console.OpenStandardInput());
+                    for(;;){
+                        var cmd=r.ReadLine();
+                        if(cmd==null)return;
+                        if(cmd=="exit"){app.Quit();return;}
+                        if(cmd=="refresh")app.Reload();
+                    }
+                }catch(IOException){}
+            }){IsBackground=true};
+            input.Start();
+            while(!app.Done())Thread.Sleep(160);
+        }
+        return 0;
+    }
+
+    [STAThread]
+    static int Main(string[] args){
+        bool audit=args.Length>0 && args[0]=="--audit";
+        try{
+            if(audit)return Inspect(args);
+            if(args.Length!=0)return 2;
+            string name=InstallationKey();
+            bool first;
+            using(var launch=new EventWaitHandle(false,EventResetMode.AutoReset,name+".open",out first)){
+                if(!first){launch.Set();return 0;}
+                using(var app=new LocalApp(DesktopDirectory())){
+                    var clock=Stopwatch.StartNew();
+                    OpenBrowser(app.Url);
+                    while(!app.Done()){
+                        if(launch.WaitOne(350)){
+                            app.Reload();
+                            if(clock.ElapsedMilliseconds>=1800){
+                                OpenBrowser(app.Url);
+                                clock.Restart();
+                            }
+                        }
+                    }
+                }
+            }
+            return 0;
+        }catch(Exception error){
+            if(audit){
+                var writer=new StreamWriter(Console.OpenStandardError(),new UTF8Encoding(false)){AutoFlush=true};
+                writer.WriteLine(error.GetType().Name+": "+error.Message);
+            }else{
+                MessageBox.Show("无法启动耗材管家。请检查浏览器和本机网络权限。\r\n\r\n"+error.Message,Title,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            }
+            return 1;
+        }
+    }
+ }
+}

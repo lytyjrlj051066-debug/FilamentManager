@@ -1,0 +1,201 @@
+/* Read-only desktop session. The example is only opened on request. */
+const sourceName='3D打印耗材整理表.xlsx';
+const live={example:false,last:'',requested:'',loading:false,pending:false,channel:null,timer:0,retry:0,observing:false,disconnected:false,ime:false,failures:0};
+const humanTime=()=>new Date().toLocaleString('sv-SE',{hour12:false});
+let flashTimer;
+function flash(message){
+ const el=q('#fm-flash');clearTimeout(flashTimer);el.textContent=message;el.hidden=false;
+ flashTimer=setTimeout(()=>el.hidden=true,2200)
+}
+const errorsByType={
+ missing:'未找到桌面上的「'+sourceName+'」。将文件放回桌面后会自动读取。',
+ empty:'工作簿暂时为空，正在等待保存完成。',
+ large:'工作簿已超过 48 MB，请检查是否有多余的工作表或格式填充。',
+ busy:'工作簿正在保存或被其他程序独占，稍后将自动重试。',
+ denied:'无法读取文件，请检查当前用户是否有读取权限。',
+ offline:'本机连接已中断。正在重试，若持续中断，请重新运行 FilamentManager.exe。'
+};
+function updateTop(){
+ const src=q('#fm-src'),quick=q('#fm-quick');
+ const busy=live.loading,broken=health.state==='broken';
+ src.disabled=!db;
+ q('#fm-status').textContent=busy?'正在读取':live.example?'虚构示例':broken?(db?'读取异常':'等待读取'):!db?'正在读取':'自动同步';
+ src.dataset.health=health.state;
+ src.title=live.example?'示例数据，仅供演示':broken?health.message:health.when?'只读 · 最近读取 '+health.when:'正在查找桌面工作簿';
+ q('#fm-qname').textContent=busy?'正在读取':broken?'重新读取':'立即同步';
+ quick.disabled=busy;quick.classList.toggle('busy',busy);
+ quick.setAttribute('aria-busy',String(busy));quick.title='从桌面工作簿重新读取';
+ root.querySelectorAll('.fm-links button,.fm-logo').forEach(b=>b.disabled=!db);
+ moveTrack()
+}
+function syncPage(){
+ const facts=list=>'<dl class="fm-facts">'+list.map(([k,t])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(t)+'</dd></div>').join('')+'</dl>';
+ const state=live.example?'正在浏览虚构示例':health.state==='broken'?'读取异常，保留上次有效数据':live.loading?'正在读取工作簿':'已连接桌面工作簿';
+ const note=live.example?'将自己的同名表格保存到桌面，管家会自动切换。请保留已有文件。':health.message||'Excel 保存后会自动刷新。读取期间可以继续浏览，筛选条件与对比项会保留。';
+ const summary=facts([
+  ['数据来源',(live.example?'示例 / ':'桌面 / ')+sourceName],['最近读取',health.when||'等待读取'],['最新核价日',db.asof||'待核'],
+  ['品牌与系列',brands.length+' 个品牌 · '+items.length+' 个系列'],
+  ['分色记录',allVariants.length+' 条 · '+allVariants.filter(c=>c.hex).length+' 条有色值'],
+  ['规格报价',allOffers.length+' 条 · '+unassigned.length+' 条独立报价'],
+  ['可算克价',allOffers.filter(o=>per(o)!==null).length+' 条']
+ ]);
+ return '<div class="fm-page"><section class="fm-panel"><div class="fm-subhead"><h2>数据与同步</h2><span class="fm-pill">本机运行 · Excel 只读</span></div><div class="fm-sync"><div><h3>工作簿信息</h3>'+summary+
+ '<p>核价日来自报价记录，保存 Excel 不会自动获取电商价格。首单优惠已计入规格价，无净重时不换算克价。</p></div>'+
+ '<div class="fm-side"><h3>自动读取</h3><div class="fm-highlight" role="status"><b>'+esc(state)+'</b><br>'+esc(note)+'</div>'+
+ '<div class="fm-controls"><button class="fm-action fm-primary" data-io="quick" '+(live.loading?'disabled':'')+'>立即同步</button><button class="fm-action" data-view="catalog">返回选材</button></div>'+
+ '<p>每次启动时都会重新读取桌面的同名工作簿。可在「规格报价」中修改价格和净重，保存后查看克价与材料费变化。</p>'+
+ '<p>程序只在本机读取已保存的内容，不修改或上传工作簿。商品和技术资料链接会打开外部网站。关闭最后一个窗口约 1 分钟后，读取程序自动退出。</p>'+
+ '<p>筛选只保留明确符合条件的耗材。线盘和色样仅作辨识参考，以实物为准。</p></div></div></section><footer class="fm-credits">3D打印耗材管家　桌面版 v@@VERSION@@</footer></div>'
+}
+function starting(message='',allowDemo=false){
+ const issue=message.length>0;
+ health={state:issue?'broken':'saving',message,when:''};updateTop();
+ space.innerHTML='<div class="fm-page"><section class="fm-panel fm-start"><div class="fm-boot-icon">'+icon(issue?'reset':'feeder')+'</div><h2>'+(issue?'等待读取桌面工作簿':'正在读取桌面工作簿')+'</h2><div class="fm-sourcefile">'+esc(sourceName)+'</div><p role="status">'+esc(message||'正在核对耗材、色卡和报价。')+'</p>'+(issue?'<div class="fm-boot-actions">'+(allowDemo?'<button class="fm-action fm-primary" data-io="example">浏览虚构示例</button>':'')+'<button class="fm-action" data-io="quick">重新读取</button></div>':'')+'</section></div>'
+}
+function issue(reason) {
+ const message=errorsByType[reason]||(/[\u3400-\u9fff]/.test(reason)?String(reason).slice(0,190):'工作簿暂时无法读取，请检查文件是否完整。');
+ if(health.message===message&&health.state==='broken'){updateTop();return}
+ if(!db){starting(message,reason==='missing');return}
+ health={...health,state:'broken',message};render()
+}
+const request=async url=>{
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),13000);
+ try{
+  const response=await fetch(url,{cache:'no-store',credentials:'omit',mode:'same-origin',referrerPolicy:'no-referrer',signal:controller.signal});
+  if(!response.ok){
+   const reason=(await response.text()).trim();
+   throw Error(Object.hasOwn(errorsByType,reason)?reason:'offline')
+  }
+  if(url==='state')return (await response.text()).trim();
+  return {id:response.headers.get('X-Workbook-Revision'),bytes:await response.arrayBuffer()}
+ }catch(e){
+  if(Object.hasOwn(errorsByType,e.message))throw e;
+  throw Error('offline')
+ }finally{clearTimeout(timer)}
+};
+function scheduleRead(wait=330) {
+ clearTimeout(live.timer);
+ live.timer=setTimeout(()=>readLatest(false),wait)
+}
+function onRevision(stamp){
+ if(stamp===live.requested&&live.loading)return;
+ live.requested=stamp;
+ if(live.last===stamp&&health.state==='linked'&&!live.loading)return;
+ clearTimeout(live.retry);live.retry=0;live.failures=0;
+ if(live.loading)live.pending=true;else scheduleRead(db?330:40)
+}
+async function tryExample(){
+ if(db||live.loading)return;
+ clearTimeout(live.retry);clearTimeout(live.timer);live.retry=0;
+ live.loading=true;starting();
+ try{
+  const sample=await request('example');
+  const data=await globalThis.FilamentWorkbook.read(sample.bytes);
+  if(await request('state')!=='missing'){live.pending=true;return}
+  live.last=live.requested='missing';live.example=true;
+  mount(data,{state:'linked',when:humanTime(),message:''})
+ }catch{
+  live.example=false;
+  starting('未能读取示例。请完整解压下载包，并保留 examples 文件夹。',true)
+ }finally{
+  live.loading=false;updateTop();
+  if(live.pending){live.pending=false;scheduleRead()}
+ }
+}
+function closeExample(){
+ if(!live.example||live.loading)return;
+ live.example=false;live.last='';db=null;
+ s={...base,compare:[],choices:{}};
+ q('#fm-count').hidden=true;
+ starting();readLatest(false)
+}
+async function readLatest(manual) {
+ if(live.ime){scheduleRead(300);return}
+ if(live.loading){live.pending=true;return}
+ clearTimeout(live.timer);clearTimeout(live.retry);live.retry=0;
+ live.loading=true;updateTop();
+ let recheck=false;
+ try{
+  const file=await request('book');
+  if(!file.id)throw Error('offline');
+  live.requested=file.id;
+  const data=await globalThis.FilamentWorkbook.read(file.bytes);
+  if(!data?.items?.length||!data.offers?.length||!data.shades?.length||!data.variants?.length)throw Error('核心数据缺失，请检查耗材总览、规格报价和品牌色卡。');
+  const stable=await request('state');
+  if(file.id!==stable||live.ime){recheck=true;return}
+  live.pending=false;live.failures=0;
+  const when=humanTime();
+  const state={state:'linked',when,message:''};
+  const wasLoaded=!!db,changed=live.last!==stable,recovered=health.state==='broken';
+  const fromExample=live.example;
+  live.example=false;
+  if(!db||fromExample)mount(data,state);
+  else updateSnapshot(data,state);
+  live.last=stable;
+  if(fromExample)flash('已切换到桌面工作簿');
+  else if(wasLoaded&&(manual||changed||recovered))flash(recovered?'已恢复读取桌面工作簿':'已同步桌面工作簿');
+ }catch(error){
+  const reason=error.message;
+  if(reason==='missing'){
+   live.requested='missing';
+   if(live.example){
+    health={...health,state:'linked',message:''};
+    if(manual)flash('尚未找到桌面表格，当前仍为虚构示例');
+    render()
+   }else issue(reason);
+   return
+  }
+  live.failures=(live.failures||0)+1;
+  if(!db||manual||live.failures>=2||reason==='large'||reason==='denied')issue(reason);
+  live.retry=setTimeout(()=>readLatest(false),live.failures===1?780:Math.min(live.failures*1300,11000));
+ }finally{
+  live.loading=false;
+  if(s.view==='sync'&&db)render();else updateTop();
+  if(live.pending||recheck){live.pending=false;scheduleRead()}
+ }
+}
+async function probe(){
+ if(live.observing||document.hidden)return;
+ live.observing=true;
+ try{
+  const stamp=await request('state');
+  if(live.requested!==stamp||(stamp!=='missing'&&!live.retry&&!live.loading&&(stamp!==live.last||health.state==='broken')))onRevision(stamp)
+ }catch{
+  if(!live.retry&&!live.loading)issue('offline')
+ }finally{live.observing=false}
+}
+function subscribe(){
+ if(live.channel)live.channel.close();
+ const channel=live.channel=new EventSource('watch');
+ channel.onmessage=e=>{
+  const wasDown=live.disconnected;live.disconnected=false;
+  if(wasDown&&live.last===e.data&&health.state==='broken')scheduleRead(50);
+  else onRevision(e.data)
+ };
+ channel.onerror=()=>{live.disconnected=true;probe()};
+}
+function startConnection(){
+ starting();subscribe();
+ // The HTTP fallback also catches a missed filesystem event or a resumed browser.
+ readLatest(false);
+ setInterval(probe,4400);
+ window.addEventListener('focus',probe);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)probe()});
+ window.addEventListener('pagehide',()=>{live.channel?.close();live.channel=null});
+ window.addEventListener('pageshow',e=>{if(e.persisted){subscribe();probe()}});
+ root.addEventListener('compositionstart',()=>{live.ime=true});
+ root.addEventListener('compositionend',()=>{live.ime=false});
+ root.addEventListener('click',e=>{
+   const button=e.target.closest('[data-io]');
+   if(!button||button.disabled||live.loading)return;
+   if(button.dataset.io==='example')tryExample();
+   if(button.dataset.io==='close-demo')closeExample();
+   if(button.dataset.io==='quick')readLatest(true)
+ });
+ // Dropping a file cannot substitute a different data source or navigate the page.
+ for(const name of ['dragover','drop'])window.addEventListener(name,e=>{
+   if(Array.from(e.dataTransfer?.types||[]).includes('Files')){
+     e.preventDefault();if(name==='drop')flash('桌面版只读取桌面的同名工作簿。')
+   }
+ });
+}

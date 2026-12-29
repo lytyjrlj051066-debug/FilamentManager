@@ -1,0 +1,51 @@
+# 构建与测试
+
+普通使用请前往 [GitHub Releases](https://github.com/lytyjrlj051066-debug/FilamentManager/releases) 下载 Windows 便携包。以下步骤适用于从源码构建。
+
+## 环境
+
+| 用途 | 要求 | 本次验证 |
+| --- | --- | --- |
+| Windows 程序 | x64、.NET Framework 4.8，含 Framework C# 编译器 | Windows 11 26H2 x64、.NET Framework 4.8 |
+| 构建 | Python 3.10 或更高，Pillow 用于绘制图标 | Python 3.12.10、Pillow 12.2.0 |
+| 交互测试 | Node.js，可由 Node 解析的 Playwright，以及已安装的 Chrome 或 Chromium | Node.js 24.22.3、Playwright 1.62.1、Chrome 159 |
+
+在项目根目录用 PowerShell 运行以下命令。脚本使用已有工具，不会为你安装依赖、修改系统设置或创建快捷方式。构建器从 `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` 查找 C# 编译器，也会尝试同级的 `Framework` 目录。
+
+## 构建
+
+```powershell
+python -B desktop/compile.py
+```
+
+`VERSION` 是版本号来源。`build.py` 合并本地 HTML、CSS 和 JavaScript 到单页资源，`desktop/compile.py` 生成图标、版本属性和 Windows x64 程序。构建产物位于 `audit/desktop-build`。可运行程序名为 `FilamentManager.exe`，演示表位于同目录的 `examples` 中。
+
+`build.py` 记录经过审查的虚构工作簿 SHA-256。若有意更换模板，先复查内容、链接、文档属性与工作表结构，再更新该值和对应测试。不要用私人文件替换仓库示例。
+
+## 验证
+
+```powershell
+$env:QA_BROWSER = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+node tests/integration.cjs
+python -B tests/lifecycle.py
+```
+
+- Chrome 位于其他目录时，将 `QA_BROWSER` 指向实际可执行文件。Playwright 已配有 Chromium 时可以省略这个变量。Python 命令名不同可设置 `PYTHON`。
+- 集成测试使用 `--audit <临时目录>` 启动无界面会话，将虚构工作簿放在 `audit` 下含中文和空格的独立目录，不读取真实桌面。关闭外部网页请求并检查是否发生意外访问。
+- 测试覆盖首次打开、显式示例、自动切换、刷新、分色、盘型、排序翻页、价格变更、对比、筛选、缺价、工作簿异常及恢复。包含宽 1440 和 390 像素的视口检查。
+- 设置 `QA_SHOTS=1` 可在测试目录生成示例截图。需要复测已解压的便携包时，将 `QA_EXE` 指向其中的 EXE，保留旁边的示例目录。
+- 生命周期测试开启两个独立检查会话，确认主动关闭与闲置约 60 秒后的退出。它不会拉起桌面浏览器窗口。
+- 测试案例只改写从仓库虚构模板派生的文件。若有私人数据，请留在版本库外。不要提交 `audit` 和 `dist`。
+
+## 打包
+
+```powershell
+python -B tools/package_release.py
+Get-FileHash -Algorithm SHA256 -LiteralPath 'dist/v1.0.0/FilamentManager-v1.0.0-win-x64.zip'
+```
+
+默认输出到 `dist/v1.0.0`，可用 `--out` 指定未包含同名压缩包与校验文件的目录。打包工具会核对构建输入、程序及示例的摘要，且只收入 EXE、使用说明和示例工作簿。生成的 `SHA256SUMS.txt` 用于核对 ZIP。不同编译时间或编译器版本可能改变 EXE 摘要，正式下载包请使用同一发布页的校验值。
+
+## 验证范围
+
+使用本机回环地址和无界面 Chrome 实测，未对其他 Windows 版本、Edge、实体打印机或原生 Excel/WPS 的全部保存方式做兼容性认证。测试使用模拟保存和文件替换，不会操作用户正在使用的窗口。

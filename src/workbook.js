@@ -224,7 +224,7 @@
   const offerFields = {
     brand:'品牌', series:'耗材系列', channel:'渠道', color:'颜色或组合', code:'色号', pack:'包装',
     price:'规格价(元)', weight:'净重(g)', original:'优惠前(元)', coupon:'首单减(元)', detail:'条件及说明',
-    date:'报价日期', product:'商品链接', previous:'原同规格价', productId:'商品编号', skuId:'规格编号'
+    date:'报价日期', product:'商品链接', previous:'原同规格价', productId:'商品编号', skuId:'规格编号', repeat:['复购价(元)','常规购买价(元)','复购价']
   };
   const shadeFields = {brand:'品牌', series:'耗材系列', color:'中文颜色名', code:'色号或厂商SKU', hex:'色值（含透明度）'};
   const variantFields = {
@@ -301,19 +301,21 @@
     // A price belongs to its offer row, never to every color of a series.
     const offers = [], bySeries = new Map();
     let asof = '';
-    for (const r of await rows('规格报价', offerFields)) {
+    const now = new Date(), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    for (const r of await rows('规格报价', offerFields, true, ['repeat'])) {
       necessary(r, '规格报价', ['brand','series','channel']);
       const price = numeric(r.price, r.row, '规格价');
       const weight = numeric(r.weight, r.row, '净重');
       if (r.formula.price != null && r.price == null) fail('规格报价第 ' + r.row + ' 行缺少计算结果，请在 Excel 中计算并保存。');
       const date = reportDate(r.date, date1904);
-      if (date && /^\d{4}-\d\d-\d\d$/.test(date) && date > asof) asof = date;
+      if (date && /^\d{4}-\d\d-\d\d$/.test(date) && date > asof && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date) && Date.parse(date) <= today) asof = date;
       const product = r.link.product || r.link.price || '';
       const offer = [r.row, r.brand, r.series, r.channel, r.color ?? null, r.code ?? null, r.pack ?? null,
         price, weight || null, numeric(r.coupon, r.row, '首单优惠'), r.detail ?? null, date,
         numeric(r.previous, r.row, '原同规格价'), product];
-      if (r.original || r.productId || r.skuId) {
-        offer.push(numeric(r.original, r.row, '优惠前价格'), identifier(r.productId), identifier(r.skuId));
+      if (r.formula.repeat != null && r.repeat == null) fail('规格报价第 ' + r.row + ' 行缺少复购价计算结果，请计算后保存。');
+      if (r.original || r.productId || r.skuId || r.repeat) {
+        offer.push(numeric(r.original, r.row, '优惠前价格'), identifier(r.productId), identifier(r.skuId), numeric(r.repeat, r.row, '复购价'));
       }
       offers.push(offer);
       const id = seriesKey(r);
@@ -370,6 +372,9 @@
       else if (exact.length === 1) ref = exact[0][0];
       else if (linked.length === 1 && (sku || !r.detail || pointer)) ref = linked[0][0];
       else if (pool.length === 1 && (pool[0][0] === at || (!r.detail && !r.location.price))) ref = pool[0][0];
+      // Several rows with the same nominal specification can differ by source,
+      // condition and date. Only use this subset to identify the specification.
+      const scope = exact.length ? exact : linked.length ? linked : (!r.detail && !r.location.price ? pool : []);
       const fallback = scores.get(id);
       const score = scoreValue(r.score, r.row) ?? fallback?.score ?? null;
       const basis = r.basis ?? fallback?.basis ?? null;
@@ -377,7 +382,7 @@
       items.push([r.row, r.brand, r.series, r.type ?? null, numeric(r.price, r.row, '已核线材价'),
         r.detail ?? null, r.nozzle ?? null, r.bed ?? null, r.plate ?? null, r.features ?? null,
         r.ht ?? null, r.pro ?? null, r.p2s ?? null, r.h2d ?? null, r.h2c ?? null, r.h3c ?? null,
-        score, r.tip ?? null, r.note ?? null, basis, ref, product, r.link.tech || '', numeric(r.shelf, r.row, '展示价')]);
+        score, r.tip ?? null, r.note ?? null, basis, ref, product, r.link.tech || '', numeric(r.shelf, r.row, '展示价'), scope.map(o => o[0])]);
     }
     const shades = [];
     for (const r of await rows('品牌色卡', shadeFields, false)) {

@@ -1,0 +1,45 @@
+/* Cost, quote and source controls reuse the catalogue palette. */
+#fm-studio .fm-switch{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#fm-studio .fm-calc{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#fm-studio .fm-calc .fm-between{flex-wrap:wrap;gap:6px}
+#fm-studio .fm-calc .fm-tabs{padding:2px;background:#f6eee1;border-radius:8px}
+#fm-studio .fm-calc .fm-tabs button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #6726111a}
+#fm-studio .fm-amounts,#fm-studio .fm-estimate,#fm-studio .fm-parts-fee{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+#fm-studio .fm-amounts label,#fm-studio .fm-parts-fee span{flex:1 1 82px;min-width:0}
+#fm-studio .fm-amounts label{display:grid;gap:4px;max-width:225px;font-size:12px}
+#fm-studio .fm-amounts label:only-child{display:flex;align-items:center;gap:6px;max-width:none}
+#fm-studio .fm-amounts input,#fm-studio .fm-trial input{min-width:0;width:100%;padding:6px 5px;border-radius:6px;border:1px solid #dbcab6;background:white;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+#fm-studio .fm-amounts input{max-width:146px}
+#fm-studio .fm-trial{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px}
+#fm-studio .fm-trial input{max-width:128px}
+#fm-studio [data-total]{color:var(--red);font-size:15px}
+#fm-studio .fm-estimate{padding-block:8px;gap:0;border-block:1px solid var(--line)}
+#fm-studio .fm-estimate>div{min-width:80px;flex:1;display:grid;gap:2px;font-size:12px}
+#fm-studio .fm-estimate strong,#fm-studio .fm-compare .fm-estimate strong{font:bold 19px/1.4 "Segoe UI",sans-serif;color:var(--red);font-variant-numeric:tabular-nums}
+#fm-studio .fm-estimate strong[data-repeat]{color:var(--ink)}
+#fm-studio .fm-parts-fee{font-size:12px}
+#fm-studio .fm-parts-fee span{display:grid;gap:3px}
+#fm-studio .fm-compare :is(.fm-estimate,.fm-parts-fee,.fm-trial){margin-block:8px}
+#fm-studio .fm-cost-note{display:block;line-height:1.6}
+#fm-studio [data-trial-error],#fm-studio .fm-missing>small{color:var(--red)}
+#fm-studio input[aria-invalid=true]{border-color:var(--red)}
+#fm-studio .fm-note b{color:var(--red)}
+#fm-studio .fm-decide{display:grid;gap:5px;margin-block:8px}
+#fm-studio .fm-decide button{display:grid;gap:2px;padding:8px 10px;background:white;text-align:left;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:7px}
+#fm-studio .fm-decide button:hover{border-color:var(--red)}
+#fm-studio .fm-decide button span{color:var(--red);font-weight:650;justify-self:end;display:flex;align-items:center}
+#fm-studio .fm-missing>.fm-link,#fm-studio .fm-missing>small{display:block;margin-top:6px}
+#fm-studio .fm-sourcefile,#fm-studio .fm-facts dd{overflow-wrap:anywhere}
+#fm-studio .fm-location{margin-top:14px;overflow-wrap:anywhere}
+#fm-studio .fm-location .fm-controls{flex-wrap:wrap}
+#fm-studio .fm-start .fm-controls{justify-content:center}
+#fm-studio .fm-sync .fm-location p,#fm-studio .fm-start .fm-location p{font-size:12px;color:var(--gray);margin:6px 0}
+@media(max-width:640px){
+ #fm-studio .fm-compare .fm-estimate{gap:5px}
+ #fm-studio .fm-compare .fm-estimate strong{font-size:16px}
+ #fm-studio .fm-compare .fm-parts-fee{font-size:11px}
+ #fm-studio .fm-trial input{font-size:16px}
+ #fm-studio .fm-amounts{gap:6px}
+ #fm-studio .fm-amounts label{flex-basis:73px}
+ #fm-studio .fm-compare .fm-trial{font-size:11px}
+}

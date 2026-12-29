@@ -1,14 +1,16 @@
 # 3D打印耗材管家 · FilamentManager
 
-选中颜色和盘型，输入模型用料克数，就能看到这次打印要花多少钱。管家从 Windows 桌面只读加载 Excel，把耗材参数、分色报价和三款对比放在同一个窗口。保存表格后，窗口自动同步。
+**本地版 v1.1.0**　选中颜色、盘型和净重，输入切片总克数或分别填入模型、支撑和冲刷用量，即可对照首购与复购的材料费。程序从本机只读加载 Excel，保存后自动同步。
 
-**[下载 Windows x64 便携版 v1.0.0](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.0.0/FilamentManager-v1.0.0-win-x64.zip)**　·　[发布说明](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/tag/v1.0.0)　·　[SHA-256](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.0.0/SHA256SUMS.txt)　·　[示例表格](examples/3D打印耗材整理表.xlsx)
+当前版本可按[构建说明](BUILD.md)在本机生成便携包。以下链接指向此前发布的版本。
+
+**[Windows x64 便携版 v1.0.0](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.0.0/FilamentManager-v1.0.0-win-x64.zip)**　·　[发布说明](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/tag/v1.0.0)　·　[SHA-256](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.0.0/SHA256SUMS.txt)　·　[示例表格](examples/3D打印耗材整理表.xlsx)
 
 ![用虚构示例体验耗材清单、分色报价、温度和设备适配](docs/catalog.png)
 
 ## 先试一次
 
-1. 完整解压上方 Windows 压缩包，双击 `FilamentManager.exe`。无需安装 Python、Node.js 或 Excel 即可查阅。
+1. 完整解压本地构建的 Windows 压缩包，双击 `FilamentManager.exe`。无需安装 Python、Node.js 或 Excel 即可查阅。
 2. 桌面没有 `3D打印耗材整理表.xlsx` 时，点 **浏览虚构示例**。如果已有同名表，程序会直接读取，请保留原表。
 3. 搜索 **SC01**，点 **算成本**，输入 **250** 克。将盘型从无盘切换到含盘，观察材料费变化。
 
@@ -23,17 +25,25 @@
 
 - **耗材总览**　按品牌、系列、色名、色号或用途查找。可筛选 P2S、H2D、H2C、H3C、AMS HT、AMS 2 Pro 和四种打印板。筛选依据是表格记录，程序不连接打印机。
 - **分色报价**　查看颜色、盘型、净重、报价日期和商品链接。没有报价的颜色会标为待核，缺少净重时保留卷价。点一条报价的系列名即可回到对应规格。
-- **耗材对比**　在清单勾选最多三个系列，对照材料费、喷嘴温度、热床温度、吸湿分和设备条件。材料费按未取整的克价计算。
-- **数据与同步**　点右上角状态可核对来源、记录数和最近读取时间。保存出错时保留上次可用数据并提示，恢复后重新读取。
+- **耗材对比**　在清单勾选或在详情中逐个加入最多三种规格。同系列可按颜色、盘型与净重区分，对照材料费、喷嘴温度、热床温度、吸湿分和设备条件。材料费按未取整的克价计算。
+- **数据与同步**　点右上角状态可核对来源、记录数和最近读取时间。点“选择工作簿”可指定本机 .xlsx，点“恢复桌面默认表”可清除选择。保存出错时保留上次可用数据并提示，恢复后重新读取。
 
 <details>
-<summary>查看分色报价和三款对比的实际画面</summary>
+<summary>查看分色报价与成本计算的实际画面</summary>
 
 ![相同色号的无盘与含盘报价](docs/offers.png)
 
-![三款耗材对比及模型用料计算](docs/compare.png)
+![同一系列三种规格并排比较](docs/compare.png)
+
+![分项用量与首购、复购材料费](docs/estimate.png)
 
 </details>
+
+## 如何核对价格
+
+同规格优先核实报价，再按有效日期排序。遇到同日多价、优惠不明或日期异常，请查看条件并主动选择。换颜色时找不到原有盘型与净重会暂停估算，只有明确点选另一规格才会更换。
+
+首购使用已计入优惠的规格价。复购优先读取可选列“复购价(元)”。有首单或活动条件而缺少复购价时，程序提示待核，可临时输入整份价格试算。例中 1000 克首购 48 元、复购 60 元，使用模型 200 克、支撑 30 克、冲刷 20 克，合计 250 克，首购材料费为 12 元，复购为 15 元。总量模式与分项模式分别保留输入，只计算当前模式。
 
 ## 换成自己的数据
 
@@ -44,8 +54,8 @@
 ## 环境和隐私
 
 - 面向 Windows x64，需要 .NET Framework 4.8 和支持 `DecompressionStream('deflate-raw')` 的新版浏览器。已在 Windows 11 x64、Chrome 159 的无界面模式下测试。启动器优先调用 Chrome，其次为 Edge，再尝试默认浏览器。
-- 程序只在本机 `127.0.0.1` 提供页面。启动后读取桌面的指定文件，只有点击示例时才读取随包示例。不会向项目服务器上传表格，也不会自动访问电商平台。点击表内链接会访问相应网站。
-- 查询与选择保存在当前页面内存中。保存工作簿时尽量保留所选规格，刷新或重开页面时重置。浏览器、操作系统和桌面云同步服务仍按各自设置运行。
+- 程序只在本机 `127.0.0.1` 提供页面。启动后读取桌面默认表或上次选定的本机工作簿，只有点击示例时才读取随包示例。不会向项目服务器上传表格，也不会自动访问电商平台。点击表内链接会访问相应网站。
+- 自选工作簿路径单独保存在程序旁的 `workbook.local.txt`，请勿分享此文件。筛选、对比和手填试算仅保存在当前页面内存中。保存工作簿时尽量保留所选规格，刷新或重开页面时重置。浏览器、操作系统和桌面云同步服务仍按各自设置运行。
 - 关闭最后一个页面后约一分钟自动退出。移除时删除解压目录即可，自己的 Excel 单独保留。没有安装器、开机自启或常驻系统服务。
 - 此版本未做代码签名。请从 Releases 下载便携包并对照校验值。源码归档需要自行构建。
 
@@ -57,4 +67,4 @@
 
 ## English
 
-FilamentManager is a Windows x64 viewer for a local 3D printing filament workbook. Compare colors, price per gram, material costs and printer compatibility. The interface and template are in Chinese. [Download the portable ZIP](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.0.0/FilamentManager-v1.0.0-win-x64.zip), extract it and run `FilamentManager.exe`. With no matching Desktop file, click **浏览虚构示例** to explore fictional data. Never overwrite an existing workbook with the example.
+FilamentManager is a Windows x64 viewer for a local 3D printing filament workbook. Compare colors, price per gram, material costs and printer compatibility. The interface and template are in Chinese. [Download the earlier v1.0.0 ZIP](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.0.0/FilamentManager-v1.0.0-win-x64.zip), extract it and run `FilamentManager.exe`. With no matching Desktop file, click **浏览虚构示例** to explore fictional data. Never overwrite an existing workbook with the example.

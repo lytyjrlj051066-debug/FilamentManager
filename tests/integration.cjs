@@ -51,7 +51,7 @@ async function run() {
     assert.equal(url.hostname, '127.0.0.1');
     assert(url.port && url.pathname.length > 30);
     assert.equal((await fetch(new URL('state',url))).status, 200);
-    assert.equal((await fetch(new URL('book',url))).status, 503);
+    assert.equal((await fetch(new URL('book',url))).status, 404);
     assert.equal((await fetch(new URL('/book',url))).status, 404);
     const landing = await fetch(url);
     assert.match(landing.headers.get('cache-control'), /no-store/);
@@ -103,7 +103,7 @@ async function run() {
     await click('[data-view=sync]');
     const info=await text('.fm-sync');
     assert.match(info,/39 条/);assert.match(info,/63 条/);
-    assert.match(await text('.fm-credits'),/v1\.0\.0/);
+    assert.match(await text('.fm-credits'),/v1\.1\.0/);
     await click('[data-io=close-demo]');
     await $('[data-io=example]').waitFor();
     await click('[data-io=example]');await cash(48);
@@ -239,6 +239,7 @@ async function run() {
       publish(sample);await cash(48);
       console.log('PASS malformed columns, scores, null and zero prices, ambiguous quotes, plate aliases, link allowlist');
     }
+    if(!quick)await require('./upgrade.cjs')({scratch,target,page,$,cash,click,text,wait,shot,wide,publish,sample,installCase});
     assert.deepEqual(issues,[]);assert.deepEqual(unexpected,[]);
     assert(fs.readFileSync(target).equals(sample));
     assert(fs.readFileSync(source).equals(sample)&&fs.readFileSync(demo).equals(sample));

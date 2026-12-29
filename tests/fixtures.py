@@ -17,6 +17,9 @@ ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 
 def update(sheet, coord, value):
     c = sheet.find(f".//{ns}c[@r='{coord}']")
+    if c is None and coord.startswith("R"):
+        row = sheet.find(f".//{ns}row[@r='{coord[1:]}']")
+        c = ET.SubElement(row, ns + "c")
     if c is None:
         raise ValueError(coord)
     c.clear()
@@ -80,3 +83,22 @@ generate("same-link", catalog={"T6": "https://example.com/store", "G6": "珊瑚�
          prices={"N6": "https://example.com/store", "N7": "https://example.com/store"})
 generate("same-link-revised", catalog={"T6": "https://example.com/store"},
          prices={"N6": "https://example.com/store", "N7": "https://example.com/store"})
+
+# v1.1.0. The same shade has different packs, prices and weights.
+same_spec={"G7": "无盘", "L7": "珊瑚红 无盘 1000 g", "H7":33, "J7":33}
+generate("same-day", prices=same_spec)
+generate("same-day-swap", prices=same_spec, swap=True)
+generate("most-recent", prices={**same_spec, "M7":46024})
+generate("verified", prices={**same_spec, "M7":46024, "D6":"淘宝实选"})
+generate("bad-date", prices={**same_spec, "M7":"2026-02-30"})
+generate("promo-review", prices={"L6":"珊瑚红 无盘 1000 g 优惠条件不明"},
+         catalog={"G6":"珊瑚红 无盘 1000 g 优惠条件不明"})
+generate("discount", prices={"J6":60, "K6":12, "R5":"复购价(元)", "R6":60})
+generate("first-only", prices={"J6":80, "K6":12})
+generate("locked", prices={"I8":500, "L8":"向日葵黄 无盘 500 g"})
+generate("weight-options", prices={"E10":"珊瑚红","F10":"SC01","G10":"无盘",
+         "H10":30,"I10":500,"J10":30,"K10":None,"L10":"珊瑚红 无盘 500 g"})
+generate("new-brand", catalog={"B6":"新测品牌"},prices={f"B{i}":"新测品牌" for i in range(6,18)})
+generate("missing-price", catalog={"G6":"珊瑚红 无盘 1000 g"},prices={"H6":None})
+generate("lost-weight", prices={"I6":750})
+generate("unknown-lock", prices={"G6":"盘型未明", "G8":"盘型未明", "I6":None, "I8":None})

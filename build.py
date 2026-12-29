@@ -23,7 +23,7 @@ def example_bytes():
 
 def source_digest():
     files = [ROOT / name for name in ("VERSION", "build.py", "desktop/compile.py", "desktop/Launcher.cs",
-             "desktop/desktop.css", "desktop/desktop.js", "src/shell.html", "src/catalog.js",
+             "desktop/desktop.css", "desktop/desktop.js", "src/shell.html", "src/catalog.js", "src/pricing.js", "src/estimate.js", "src/quote.css",
              "src/interactions.js", "src/workbook.js", "src/catalog.css", "src/brand.css",
              "src/adaptive.css", "src/motion.css")]
     digest = hashlib.sha256()
@@ -37,12 +37,13 @@ def read(name):
 
 
 def build(target):
-    style = "\n".join(read(x + ".css") for x in ["catalog", "brand", "adaptive", "motion"])
+    style = "\n".join(read(x + ".css") for x in ["catalog", "brand", "adaptive", "motion", "quote"])
     desk = ROOT / "desktop"
     style += "\n" + (desk / "desktop.css").read_text("utf-8")
     shell = read("shell.html")
     connector = (desk / "desktop.js").read_text("utf-8")
     code = read("catalog.js").replace("/* CONNECTION */", connector)
+    code = code.replace("/* PRICING */", read("pricing.js")).replace("/* ESTIMATE */", read("estimate.js"))
     code = code.replace("/* INTERACTIONS */", read("interactions.js")).replace("@@VERSION@@", VERSION)
     parser = read("workbook.js")
     if "</script" in (code + parser).lower():

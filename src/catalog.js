@@ -4,6 +4,7 @@ const root=document.getElementById('fm-studio');
 const q=sel=>root.querySelector(sel);
 const space=q('#fm-space');
 const esc=v=>String(v??'').replace(/[&<>"']/g,a=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[a]));
+/* PRICING */
 const paths={
  printer:'M6 8V3h12v5M6 17H3v-7q0-2 2-2h14q2 0 2 2v7h-3M6 14h12v7H6zM17 11h1',
  feeder:'M3 6q0-2 2-2h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2zM7 7v7m5-7v7m5-7v7M3 16h18',
@@ -43,7 +44,7 @@ const val=(data,attrs)=>Object.fromEntries(attrs.split(' ').map((key,i)=>[key,da
 const by=(arr,get)=>{const m=new Map();for(const a of arr){const k=get(a);if(!m.has(k))m.set(k,[]);m.get(k).push(a)}return m};
 const labels=['AMS HT','AMS 2 Pro','P2S','H2D','H2C','H3C'];
 const boards=['工程板','光面 PEI','纹理 PEI','增稳低温板'];
-const base={view:'catalog',query:'',brand:'',machine:'',feeder:'',plate:'',sort:'',desc:false,page:0,selected:'',sku:0,compare:[],detail:false,grams:100,cost:false,perPage:9,pricePage:0,priceKey:'',priceColor:'',priceQuery:'',channel:'',pack:'',priceSort:'',priceDesc:false,priceScope:'',fold:false,paletteOpen:false};
+const base={view:'catalog',query:'',brand:'',machine:'',feeder:'',plate:'',sort:'',desc:false,page:0,selected:'',sku:0,compare:[],detail:false,mode:'total',changeNote:'',cost:false,perPage:9,pricePage:0,priceKey:'',priceColor:'',priceQuery:'',channel:'',pack:'',priceSort:'',priceDesc:false,priceScope:'',fold:false,paletteOpen:false};
 let s={...base},db,items,allOffers,allVariants,unassigned,byKey,byId,byQuote,brands,health={state:'starting',when:''},idN=0;
 const plateNames=['工程(?:材料)?(?:打印)?板','光面(?:\\s*PEI)?(?:打印)?板|高温(?:打印)?板','纹理(?:\\s*PEI)?(?:打印)?板','增稳(?:低温)?(?:打印)?板'];
 function parsePlate(raw){
@@ -67,17 +68,15 @@ function shopKey(link){
 function build(data){
  db=data;
  items=data.items.map(a=>{
-  const m=val(a,'row brand name type baseprice note nozzle bed raw desc ht pro p2s h2d h2c h3c wet tip extra wetNote ref product tech shelf');
+  const m=val(a,'row brand name type baseprice note nozzle bed raw desc ht pro p2s h2d h2c h3c wet tip extra wetNote ref product tech shelf scope');
   m.id=key(m.brand,m.name);m.plates=parsePlate(m.raw);m.pnote=String(m.raw||'').split(String.fromCharCode(10)).slice(2).join(' ');m.equip=a.slice(10,16).map(none);
   return m;
  });
  byKey=new Map(items.map(m=>[m.id,m]));byId=new Map(items.map(m=>[m.row,m]));
  brands=unique(items.map(m=>m.brand));
  allOffers=data.offers.map(a=>{
-  const o=val(a,'row brand name channel color code pack p w coupon details date was link original productId skuId');
+  const o=val(a,'row brand name channel color code pack p w coupon details date was link original productId skuId repeat');
   o.id=key(o.brand,o.name);o.kind=storeType(o.channel);o.sk=shadeKey(o.code,o.color);
-  // Neither links nor search terms are persisted. Row numbers may change on every save.
-  o.signature=JSON.stringify([o.id,o.productId,o.skuId,o.channel,o.sk,o.pack,o.productId&&o.skuId?null:o.w]);
   return o
  });
  byQuote=new Map(allOffers.map(a=>[a.row,a]));unassigned=allOffers.filter(o=>!byKey.has(o.id));
@@ -102,12 +101,18 @@ function build(data){
    o.sk=v.sk;o.hex=o.hex||v.hex;o.variant=v
   }
   const src=byQuote.get(m.ref),one=src?.id===m.id?src:null;
-  m.offer=one;
+  for(const o of m.offers)o.signature=Quotes.signature(o);
+  m.group=by(m.offers,Quotes.spec);
+  const scope=one?[one]:(m.scope||[]).map(r=>byQuote.get(r)).filter(o=>o&&o.id===m.id);
+  const anchor=scope[0];
+  m.anchor=anchor&&scope.every(o=>Quotes.spec(o)===Quotes.spec(anchor))?anchor:null;
+  m.defaultQuote=Quotes.select(m.anchor?m.group.get(Quotes.spec(m.anchor)):scope);
+  m.offer=m.defaultQuote.offer;
   m.search=look([m.brand,m.name,m.type,m.desc,m.tip,...m.colors.map(c=>c.color+' '+(c.code||'')),...m.offers.map(c=>[c.color,c.code].filter(Boolean).join(' '))].join(' '));
   m.colorMap=by(m.offers,o=>o.sk);
  }
 }
-const tag=o=>!o?'':o.kind==='历史'?'历史价':o.kind==='渠道参考'?'渠道参考':o.coupon>0?'首单':/会员券/.test(o.details)?'会员券':/活动至|限时/.test(o.details)?'活动价':/券/.test(o.details)?'用券':'';
+const tag=o=>!o?'':o.kind==='历史'?'历史价':o.kind==='渠道参考'?'渠道参考':Quotes.first(o)?'首单':/会员券/.test(o.details)?'会员券':/活动至|限时/.test(o.details)?'活动价':/券/.test(o.details)?'用券':'';
 const shortDate=o=>String(o?.date||'日期待核').replaceAll('-','.');
 function matches(m){
  if(s.brand&&m.brand!==s.brand)return false;
@@ -132,7 +137,14 @@ function searchHit(m){
  const shade=m.colors.find(match);
  const prices=m.offers.filter(o=>match(o)||o.variant&&match(o.variant));
  m.hitFor=s.query;
- m.hit=shade||prices.length?{shade,offer:best(prices)}:null;
+ const anchor=shade||prices[0];
+ const group=anchor?m.colorMap.get(anchor.sk)||[]:[];
+ const old=byQuote.get(s.choices[m.id]),pending=s.pending[m.id];
+ const lock=old||(pending?.locked?pending:null)||m.anchor;
+ const same=lock?group.filter(o=>Quotes.packKey(o)===Quotes.packKey(lock)&&(anchor?.sk===lock.sk||Quotes.lockable(lock))):group;
+ const selection=Quotes.select(same);
+ if(lock&&group.length)Object.assign(selection,{locked:true,pack:lock.pack,w:lock.w});
+ m.hit=shade||prices.length?{shade:anchor,offer:selection.offer,selection}:null;
  return m.hit
 }
 function pick(m){
@@ -202,7 +214,7 @@ function listRows(){
  if(rows.length){
   html+='<table class="fm-table"><colgroup><col style="width:9%"><col><col style="width:15%" class="fm-hide-sm"><col style="width:17%"><col style="width:16%" class="fm-short"><col style="width:14%"></colgroup><thead><tr><th class="fm-mid">对比</th><th>耗材系列</th><th class="fm-mid fm-hide-sm">盘型</th><th class="fm-right">'+sorting('p','规格价')+'</th><th class="fm-right fm-short">'+sorting('unit','元/克')+'</th><th class="fm-mid">'+sorting('wet','吸湿')+'</th></tr></thead><tbody>';
   for(const m of rows){
-   const o=chosen(m),p=per(o),active=m.id===s.selected,checked=s.compare.includes(m.id);
+   const o=chosen(m),p=per(o),active=m.id===s.selected,checked=isCompared(m,o);
    html+='<tr data-row="'+m.row+'" class="'+(active?'picked':'')+'"><td class="fm-mid"><label class="fm-chk"><input type="checkbox" data-compare="'+m.row+'" aria-label="对比 '+esc(m.brand+' '+m.name)+'" '+(checked?'checked':'')+(!checked&&s.compare.length>=3?' disabled':'')+'></label></td><td><button class="fm-matname" data-pick="'+m.row+'" aria-pressed="'+active+'">'+esc(m.name)+'</button><small>'+esc(m.brand)+'<span class="fm-smallonly">'+(o?' · '+esc(o.pack):'')+'</span></small></td>';
    html+='<td class="fm-mid fm-hide-sm">'+esc(o?.pack||'—')+(o?'<small>'+esc(grams(o.w))+'</small>':'')+'</td><td class="fm-right"><span class="fm-price">'+money(o?.p)+'</span>'+(tag(o)?'<small class="fm-tag">'+tag(o)+'</small>':'')+'</td><td class="fm-right fm-short">'+unit(p)+'</td><td><div class="fm-water">'+(num(m.wet)?icon('drop')+m.wet:esc(none(m.wet)))+'</div></td></tr>';
   }
@@ -220,45 +232,86 @@ function usage(m){
 function stats(m){
  return '<div class="fm-spec">'+[[icon('temp')+'喷嘴温度',temp(m.nozzle)],[icon('heat')+'热床温度',temp(m.bed)],[icon('drop')+'吸湿分',num(m.wet)?m.wet+' / 100':esc(none(m.wet))]].map(([n,y])=>'<div><span>'+n+'</span><b class="'+(y.length>14?'fm-long':'')+'">'+y+'</b></div>').join('')+'</div>'
 }
-const cost=(o)=>num(per(o))&&num(s.grams)&&s.grams>=0?money(o.p*s.grams/o.w):'—';
-const calcBox=o=>'<div class="fm-calc"><label>模型用料 <input aria-label="模型用料克数" aria-describedby="fm-grams-msg" id="fm-grams" type="number" step="any" min="0" max="999999" value="'+esc(s.grams)+'"> g</label>'+(o?'<b>材料费 <span data-cost="'+o.row+'">'+cost(o)+'</span></b>':'<small>按所选规格每克价格估算材料费</small>')+'<span class="fm-err" id="fm-grams-msg" hidden>请输入 0 至 999999 克之间的数值</span></div>';
+/* ESTIMATE */
 function choices(m){
  const seen=new Set(),colors=[];
  for(const v of m.colors){if(seen.has(v.sk))continue;seen.add(v.sk);colors.push(v)}
  return colors
 }
-function best(list,pk){
- if(!list?.length)return null;
- const rank=o=>(pk&&o.pack!==pk?4:0)+({'实选':0,'渠道参考':1,'历史':2}[o.kind]??3);
- const dated=o=>/^\d{4}-\d{2}-\d{2}$/.test(o.date)?o.date:'';
- return [...list].sort((a,b)=>rank(a)-rank(b)||dated(b).localeCompare(dated(a)))[0]
+function pendingFor(m){
+ if(s.sku===-1)return s.pending[m.id]||{why:'removed',candidates:[]};
+ const hit=searchHit(m);
+ return hit?{...hit.selection,sk:hit.shade?.sk}:{...m.defaultQuote,sk:m.anchor?.sk,locked:!!m.anchor,pack:m.anchor?.pack,w:m.anchor?.w}
+}
+function remember(m,o,missing){
+ s.sku=o?.row||-1;
+ s.choices[m.id]=s.sku;m.hitFor=null;
+ if(o)delete s.pending[m.id];
+ else s.pending[m.id]=missing;
+}
+function switchSpec(m,sk,lock){
+ const rows=m.colorMap.get(sk)||[];
+ const same=lock?rows.filter(o=>Quotes.packKey(o)===Quotes.packKey(lock)&&(sk===lock.sk||Quotes.lockable(lock))):rows;
+ const found=Quotes.select(same);
+ remember(m,found.offer,{sk,pack:lock?.pack??null,w:lock?.w??null,locked:!!lock,why:found.why,candidates:found.candidates});
+}
+const specName=o=>[o.color,o.code,o.pack||'盘型待核',grams(o.w)].filter(Boolean).join(' · ');
+function quoteNotice(m,issue,shade){
+ const lock=issue.locked?('当前锁定 '+(issue.pack||'盘型待核')+' · '+grams(issue.w)+'。'):'';
+ const causes={
+  missing:lock?'该颜色没有匹配的盘型和净重，未套用其他规格的价格。':'该颜色暂无报价，不沿用其他颜色的价格。',
+  removed:'保存后未能唯一匹配原报价，已暂停计价。',
+  spec:'有多种规格，请先确认盘型和净重。',
+  conflict:'同日多价或优惠条件不同，请核对后选用一条报价。',
+  promotion:'优惠条件不明确，请核对后选择是否按表内规格价估算。',
+  date:'报价日期缺失、无效或晚于今天，请核对后选择。'
+ };
+ const head=issue.why==='missing'&&!lock&&shade?'该颜色待核价':m.offers.length?'请重新选择报价规格':'此系列暂无核实的规格价';
+ const rows=issue.candidates||[];
+ const choose=rows.length?'<div class="fm-decide">'+rows.slice(0,8).map(o=>'<button data-confirm="'+o.row+'"><b>'+esc(money(o.p)+' · '+specName(o))+'</b><small>'+esc([o.channel,shortDate(o),o.details,'原表 '+o.row+' 行'].filter(Boolean).join(' · '))+'</small><span>选用此价 '+icon('arrow')+'</span></button>').join('')+'</div>':'';
+ const older=issue.previous?'<small>上次有效记录　'+esc(issue.previous)+'（仅供核对）</small>':'';
+ return '<div class="fm-highlight fm-missing" role="status"><b>'+head+'</b><br>'+esc(lock+(causes[issue.why]||m.note||'请在分色报价中选择一条记录。'))+older+choose+'<button class="fm-link" data-open="'+m.row+'" data-current>查看分色报价并重选'+icon('arrow')+'</button></div>'
+}
+function quoteControls(m,o){
+ const group=m.colorMap.get(o.sk)||[],specs=[...new Map(group.map(v=>[Quotes.packKey(v),v])).values()];
+ const packs=specs.filter(v=>v.w===o.w).sort((a,b)=>a.pack===b.pack?0:a.pack==='无盘'?-1:b.pack==='无盘'?1:String(a.pack).localeCompare(String(b.pack)));
+ const weights=specs.filter(v=>v.pack===o.pack).sort((a,b)=>(a.w||0)-(b.w||0));
+ const buttons=(rows,label,field)=>'<div class="fm-pack" aria-label="'+field+'">'+rows.map(v=>'<button aria-pressed="'+(Quotes.packKey(v)===Quotes.packKey(o))+'" data-quote="'+v.row+'">'+esc(label(v))+'</button>').join('')+'</div>';
+ const displayPacks=packs.length>1?buttons(packs,v=>v.pack||'盘型待核','盘型'):'<b class="fm-label">'+esc(o.pack||'盘型待核')+'</b>';
+ const displayWeights=weights.length>1?buttons(weights,v=>grams(v.w),'净重'):'';
+ return '<div class="fm-switch">'+displayPacks+displayWeights+'</div>'
+}
+function quoteStatus(m,o){
+ const result=Quotes.select(m.group.get(Quotes.spec(o)));
+ const label=!num(o.p)?'缺少规格价':result.why?'手动选价 · 请核对条件':o.kind==='历史'?'历史参考 · 请复核':o.kind==='实选'?'已核实':'';
+ const prev=s.lastValid.get(o.signature);
+ const hint=!num(o.p)&&prev?'上次有效价 '+prev+'，本次不参与计算。':'';
+ const info=[o.details,o.coupon>0&&!/首单已减|已含首单/.test(o.details||'')?'已含首单减 '+money(o.coupon):'',hint].filter(Boolean).join(' · ');
+ return '<div class="fm-note">'+(label?'<b>'+esc(label)+'</b>　':'')+esc(info)+'</div>'
 }
 function detail(m){
  if(!m)return '';
- const o=pick(m),unpriced=!o&&s.sku===0?searchHit(m)?.shade:null;
- const c=choices(m),current=o?.sk||unpriced?.sk,valid=c.filter(v=>m.colorMap.has(v.sk)||v===unpriced);
+ const o=pick(m),issue=!o?pendingFor(m):null;
+ const c=choices(m),current=o?.sk||issue?.sk,unpriced=!o&&c.find(v=>v.sk===current),valid=c;
  const front=valid.filter(v=>!!v.hex),other=valid.filter(v=>!v.hex);
  const visible=[...front,...other].slice(0,front.length?8:3);
  const sel=valid.find(v=>v.sk===current);
  if(sel&&!visible.includes(sel)){visible.pop();visible.unshift(sel)}
- const packs=o?m.offers.filter(j=>j.sk===current&&j.channel===o.channel&&j.w===o.w):[];
- const canSwitch=unique(packs.map(t=>t.pack).filter(Boolean)).sort((a,b)=>a==='无盘'?-1:b==='无盘'?1:0);
+ const checked=isCompared(m,o);
  let h='<button class="fm-smallonly fm-back" data-do="back">'+icon('back')+' 返回耗材清单</button><div class="fm-hero"><div><div class="fm-brow"><b>'+esc(m.brand)+'</b>'+esc(m.type)+'</div><h2>'+esc(m.name)+'</h2><p>'+esc(m.desc)+'</p></div>'+reel(o?.hex||unpriced?.hex,/树脂/.test(m.name+m.type))+'</div>';
  const code=o?.code||o?.variant?.code||unpriced?.code;
  h+='<div class="fm-chunk"><div class="fm-between"><h3>'+esc(o?.color||unpriced?.color||'颜色与规格')+(code?' <small> · '+esc(code)+'</small>':'')+'</h3><button class="fm-link" data-open="'+m.row+'" data-current>分色报价'+icon('arrow')+'</button></div>';
  if(visible.length)h+='<div class="fm-shades">'+visible.map(v=>dot(v.hex,v.color+(v.code?' '+v.code:''),v.sk===current,'data-variant-row="'+v.row+'"')).join('')+(c.length>visible.length?'<button class="fm-link" data-open="'+m.row+'">+'+(c.length-visible.length)+'</button>':'')+'</div>';
  if(o){
   h+='<div class="fm-between"><div class="fm-costline"><strong class="fm-cash">'+money(o.p)+'</strong><small>'+(per(o)!==null?'¥'+unit(per(o))+'/克':'克价待核')+'</small>'+(tag(o)?'<span class="fm-pill">'+esc(tag(o))+'</span>':'')+'</div>';
-  h+=canSwitch.length>1?'<div class="fm-pack">'+canSwitch.map(p=>'<button aria-pressed="'+(p===o.pack)+'" data-quote="'+best(packs.filter(t=>t.pack===p),p).row+'">'+esc(p)+'</button>').join('')+'</div>':'<b class="fm-label">'+esc(o.pack||'盘型待核')+'</b>';
+  h+=quoteControls(m,o);
   h+='</div><div class="fm-between" style="margin-top:6px"><small>'+esc(grams(o.w))+' · '+esc(o.channel)+' · '+esc(shortDate(o))+'</small><button class="fm-link" data-do="cost" aria-expanded="'+s.cost+'">'+icon('calc')+(s.cost?'收起成本':'算成本')+'</button></div>';
-  if(o.coupon||tag(o)||/券|限|满/.test(o.details||''))h+='<span class="fm-note">'+esc(o.details)+(o.coupon&&!/首单已减|已含首单/.test(o.details||'')?(o.details?' · ':'')+'已含首单减 '+money(o.coupon):'')+'</span>';
- }else if(unpriced)h+='<div class="fm-highlight"><b>该颜色待核价</b><br>色卡中有记录，尚无对应的规格报价。</div>';
- else if(m.offers.length)h+='<div class="fm-highlight"><b>请重新选择报价规格</b><br>无法确认对应的颜色或盘型。请在分色报价中选择一条记录。</div>';
- else h+='<div class="fm-highlight"><b>此系列暂无核实的规格价</b><br>'+esc(m.note||'暂不折算每克价格')+'</div>';
+  h+=quoteStatus(m,o);
+ }else h+=quoteNotice(m,issue,unpriced);
  h+='</div>'+(s.cost&&o?calcBox(o):'');
  h+='<div class="fm-between fm-chunk" style="padding-block:8px"><h3>打印速查</h3><button data-do="fold" class="fm-link" aria-expanded="'+!s.fold+'">'+(s.fold?'展开':'收起')+icon(s.fold?'down':'up')+'</button></div>';
  if(!s.fold)h+=stats(m)+'<div class="fm-chunk"><h3>设备适配</h3><div class="fm-devices">'+specPairs(m)+'</div></div><div class="fm-chunk"><h3>打印板</h3>'+usage(m)+'</div><details><summary>喷嘴、使用条件与来源</summary><div class="fm-read">喷嘴要求　'+esc(m.tip||'待核')+'<br>吸湿评分　'+esc(m.wetNote||'待核')+'<br>'+esc(m.extra||'')+'<br>耗材总览第 '+m.row+' 行'+(o?' · 规格报价第 '+o.row+' 行':'')+'<br>'+at(m.tech,'技术资料')+'</div></details>';
- h+='<div class="fm-actions"><button class="fm-action" data-do="add" '+(!s.compare.includes(m.id)&&s.compare.length===3?'disabled':'')+'>'+icon(s.compare.includes(m.id)?'tick':'compare')+(s.compare.includes(m.id)?'取消对比':'加入对比')+'</button>'+at(unpriced?unpriced.link:o?.link||(!m.offers.length?m.product:''),unpriced?'查看选色页':o?.link?'查看商品':'系列页面','fm-action fm-primary')+'</div>';
+ h+='<div class="fm-actions"><button class="fm-action" data-do="add" '+(!checked&&s.compare.length===3?'disabled':'')+'>'+icon(checked?'tick':'compare')+(checked?'取消对比':'加入对比')+'</button>'+at(unpriced&&issue.why==='missing'?unpriced.link:o?.link||(!m.offers.length?m.product:''),unpriced?'查看选色页':o?.link?'查看商品':'系列页面','fm-action fm-primary')+'</div>';
  return h
 }
 function pricePage(){
@@ -292,16 +345,16 @@ function pricePage(){
  return h+'<div class="fm-footer"><span>来自「规格报价」 · '+rows.filter(o=>per(o)!==null).length+' 条可计算克价</span>'+pager(s.pricePage,sz,rows.length,'pricePage')+'</div></section></div>'
 }
 function comparePage(){
- const ms=s.compare.map(k=>byKey.get(k)).filter(Boolean);
- const offers=ms.map(m=>s.choices[m.id]===-1?null:m.offers.find(o=>o.row===s.choices[m.id])||chosen(m));
+ const ms=s.compare.map(k=>byKey.get(k.id));
+ const offers=s.compare.map(k=>byQuote.get(k.row));
  let t='<div class="fm-page"><section class="fm-panel"><div class="fm-subhead"><h2>耗材对比 <small>已选 '+ms.length+' / 3</small></h2><div class="fm-scope">'+(ms.length?'<button class="fm-clear" data-do="emptycompare">清空</button>':'')+'<button class="fm-action" data-view="catalog">返回选材</button></div></div>';
- if(!ms.length)return t+'<div class="fm-empty"><strong>先选择想对比的耗材</strong>在耗材清单勾选 2 至 3 个系列，可比较材料费和设备适配。<br>'+(items.length>1?'<button class="fm-action fm-primary" data-do="example">对比前两个系列</button>':'<button class="fm-action fm-primary" data-view="catalog">挑选耗材</button>')+'</div></section></div>';
+ if(!ms.length)return t+'<div class="fm-empty"><strong>先选择想对比的耗材</strong>在详情中切换颜色、净重或盘型，逐个加入，最多同时对比 3 种规格。<br>'+(items.length>1?'<button class="fm-action fm-primary" data-do="example">对比前两个系列</button>':'<button class="fm-action fm-primary" data-view="catalog">挑选耗材</button>')+'</div></section></div>';
  const differences=unique(offers.filter(Boolean).map(o=>[o.pack,o.w,o.kind,tag(o)].join('|'))).length>1;
  t+=calcBox(null)+(differences?'<div class="fm-info">所选盘型、净重或优惠条件有差异。请先核对规格，再比较材料费。</div>':'')+'<div class="fm-compare" style="--cnt:'+ms.length+'">';
- t+=ms.map((m,i)=>'<div class="fm-c-head"><div class="fm-between"><b>'+esc(m.brand)+'</b><button class="fm-link" aria-label="移除 '+esc(m.name)+'" data-remove="'+m.row+'">'+icon('close')+' 移除</button></div>'+reel(offers[i]?.hex,/树脂/.test(m.name+m.type))+'<h3>'+esc(m.name)+'</h3><small>'+esc(m.type)+'</small></div>').join('');
- const row=(caption,fn)=>{t+='<div class="fm-rubric">'+caption+'</div>'+ms.map((m,i)=>'<div>'+fn(m,offers[i])+'</div>').join('')};
- row('报价规格',(m,o)=>o?'<span class="fm-rowcolor">'+dot(o.hex)+esc([o.color,o.code||o.variant?.code,o.pack,grams(o.w)].filter(Boolean).join(' · '))+'</span><div>'+money(o.p)+' · '+esc(o.channel)+' '+tag(o)+'</div><small>'+esc(shortDate(o))+'</small><br><button class="fm-link" data-open="'+m.row+'">查看规格</button>':'待核价');
- row('每克单价 / 模型材料费',(m,o)=>per(o)!==null?'¥'+unit(per(o))+'/克<br><strong data-cost="'+o.row+'">'+cost(o)+'</strong>':'暂无可计算的克价');
+ t+=ms.map((m,i)=>'<div class="fm-c-head"><div class="fm-between"><b>'+esc(m.brand)+'</b><button class="fm-link" aria-label="移除 '+esc(m.name)+'" data-index="'+i+'" data-remove="'+m.row+'">'+icon('close')+' 移除</button></div>'+reel(offers[i]?.hex,/树脂/.test(m.name+m.type))+'<h3>'+esc(m.name)+'</h3><small>'+esc(m.type)+'</small></div>').join('');
+ const row=(caption,fn)=>{t+='<div class="fm-rubric">'+caption+'</div>'+ms.map((m,i)=>'<div>'+fn(m,offers[i],i)+'</div>').join('')};
+ row('报价规格',(m,o,i)=>o?'<span class="fm-rowcolor">'+dot(o.hex)+esc(specName(o))+'</span><div>'+money(o.p)+' · '+esc(o.channel)+' '+tag(o)+'</div><small>'+esc(shortDate(o))+'</small><br><button class="fm-link" data-showquote="'+o.row+'">查看规格</button>':'<b>待核价</b><br>'+esc(s.compare[i].label)+'<br><button class="fm-link" data-open="'+m.row+'">重选规格</button>');
+ row('每克单价 / 材料费',(m,o)=>o?(per(o)!==null?'<b>¥'+unit(per(o))+'/克</b>':'暂无可计算的克价')+priceBox(o):'暂停计价');
  row('喷嘴温度 / 热床温度',m=>temp(m.nozzle)+'<br>'+temp(m.bed));
  row('吸湿评分 · 满分 100',m=>esc(m.wet??'待核')+'<br><small>'+esc(m.wetNote)+'</small>');
  row('自动送料与打印机',m=>'<div style="display:grid;gap:7px">'+specPairs(m)+'</div>');
@@ -313,14 +366,14 @@ function render(){
  root.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===s.view)));
  q('#fm-count').hidden=!s.compare.length;q('#fm-count').textContent=s.compare.length;
  updateTop();
- const warning=health.state==='broken'&&s.view!=='sync'?'<div class="fm-notice" role="status"><span>'+esc(health.message||'读取失败')+' 已保留上一次有效数据。</span><button class="fm-link" data-view="sync">查看详情</button></div>':'';
+ const warning=health.state==='broken'&&s.view!=='sync'?'<div class="fm-notice" role="status"><span>'+esc(health.message||'读取失败')+' 已保留上一次有效数据（'+esc(health.when)+'）。</span><button class="fm-link" data-view="sync">查看详情</button></div>':'';
  hideTip();
  const fn={catalog:listRows,prices:pricePage,compare:comparePage,sync:syncPage};
  const opened=q('.fm-detail details')?.open;
- const example=live.example?'<div class="fm-notice fm-demo" role="status"><span><b>虚构示例</b>　价格与参数仅供演示。保存桌面表格即可切换。</span><button class="fm-link" data-io="close-demo">退出示例</button></div>':'';
- space.innerHTML=example+warning+fn[s.view]();
+ const example=live.example?'<div class="fm-notice fm-demo" role="status"><span><b>虚构示例</b>　价格与参数仅供演示。保存所选工作簿即可切换。</span><button class="fm-link" data-io="close-demo">退出示例</button></div>':'';
+ space.innerHTML=example+warning+(s.changeNote?'<div class="fm-notice" role="status"><span>'+esc(s.changeNote)+'</span><button class="fm-link" data-do="dismiss">知道了</button></div>':'')+fn[s.view]();
  if(opened&&q('.fm-detail details'))q('.fm-detail details').open=true;
- q('#fm-live').textContent=({catalog:'已选 '+(byKey.get(s.selected)?.name||''),compare:'已选 '+s.compare.length+' 个系列',prices:'分色报价',sync:'数据与同步'})[s.view];
+ q('#fm-live').textContent=({catalog:'已选 '+(byKey.get(s.selected)?.name||''),compare:'已选 '+s.compare.length+' 个规格',prices:'分色报价',sync:'数据与同步'})[s.view];
 }
 function refresh(){render()}
 function resetFilters(){s.page=0;s.detail=false;s.brand=s.machine=s.feeder=s.plate=s.query=s.sort='';s.desc=false}
@@ -329,10 +382,14 @@ function openSeries(m,o=null){
  if(!m)return;
  resetFilters();s.page=Math.floor(items.indexOf(m)/s.perPage);s.view='catalog';s.selected=m.id;s.sku=o?.row||s.choices[m.id]||0;s.detail=true;s.cost=false;s.fold=false;
 }
-function toggle(m,remove=false){
+function compareIndex(m,o){return s.compare.findIndex(k=>k.id===m.id&&k.row===(o?.row||-1)&&!k.previous)}
+function isCompared(m,o){return compareIndex(m,o)>=0}
+function toggle(m){
  if(!m)return;
- if(s.compare.includes(m.id)||remove){s.compare=s.compare.filter(k=>k!==m.id);delete s.choices[m.id]}
- else if(s.compare.length<3){s.compare.push(m.id);s.choices[m.id]=chosen(m)?.row||-1}
+ const o=chosen(m),row=o?.row||-1;
+ const match=compareIndex(m,o);
+ if(match>=0)s.compare.splice(match,1);
+ else if(s.compare.length<3)s.compare.push({id:m.id,row,label:o?specName(o):'暂无对应规格报价'})
 }
 const fieldFocus=name=>{const el=q('[data-name="'+name+'"]');if(el){el.focus({preventScroll:true});el.setSelectionRange(el.value.length,el.value.length)}};
 function filterInput(el){
@@ -354,13 +411,7 @@ function filterInput(el){
 root.addEventListener('compositionend',e=>filterInput(e.target));
 root.addEventListener('input',e=>{
  const el=e.target;
- if(el.id==='fm-grams'){
-  const v=el.valueAsNumber;s.grams=num(v)&&v>=0&&v<=999999?v:'';
-  const error=q('#fm-grams-msg');
-  if(error)error.hidden=!!(num(s.grams)||(!el.value&&!el.validity.badInput));
-  el.setAttribute('aria-invalid',String(!el.validity.valid));
-  space.querySelectorAll('[data-cost]').forEach(k=>k.textContent=cost(byQuote.get(+k.dataset.cost)));return
- }
+ if(el.dataset.amount||el.dataset.trial){updateCosts(el);return}
  if(el.dataset.name&&!e.isComposing)filterInput(el)
 });
 root.addEventListener('change',e=>{
@@ -386,17 +437,26 @@ root.addEventListener('click',e=>{
   s.detail=true
  }
  else if(d.pager){s[d.pager]+=Number(d.move);s.detail=false}
- else if(d.remove){toggle(byId.get(+d.remove),true)}
+ else if(d.remove){s.compare.splice(+d.index,1)}
  else if(d.open){
   resetOffers();s.view='prices';s.priceKey=byId.get(+d.open).id;s.priceScope='';
-  const current=pick(m)||searchHit(m)?.shade;
+  const current=pick(m)||pendingFor(m);
   if('current' in d&&current&&m.colors.some(v=>v.sk===current.sk))s.priceColor=current.sk
  }
- else if(d.jump){openSeries(byId.get(+d.jump),m?.id===s.priceKey?pick(m):null)}
+ else if(d.jump){openSeries(byId.get(+d.jump),m?.id===s.priceKey&&s.sku>0?pick(m):null)}
  else if(d.showquote){const o=byQuote.get(+d.showquote);openSeries(byKey.get(o.id),o)}
  else if(d.filterColor){const c=byKey.get(s.priceKey)?.colors.find(a=>a.row===+d.filterColor);s.priceColor=c?.sk||'';s.pricePage=0}
- else if(d.variantRow){const v=m.colors.find(a=>a.row===+d.variantRow);const old=pick(m),o=best(m.colorMap.get(v.sk),old?.pack);if(o){s.sku=o.row;if(old?.pack&&old.pack!==o.pack)flash('该颜色没有原盘型，已切换至'+(o.pack||'待核盘型'))}}
- else if(d.quote)s.sku=+d.quote;
+ else if(d.variantRow){
+  const v=m.colors.find(a=>a.row===+d.variantRow),o=pick(m),pending=!o?pendingFor(m):null;
+  if(v&&v.sk!==o?.sk)switchSpec(m,v.sk,o||(pending?.locked?pending:null))
+ }
+ else if(d.quote){
+  const option=byQuote.get(+d.quote);
+  if(option?.id===m.id)switchSpec(m,option.sk,option)
+ }
+ else if(d.confirm){const o=byQuote.get(+d.confirm);if(o?.id===m.id){s.confirmed.add(Quotes.evidence(o));remember(m,o)}}
+ else if(d.mode)s.mode=d.mode;
+ else if(t==='dismiss')s.changeNote='';
  else if(t==='fold')s.fold=!s.fold;
  else if(t==='cost')s.cost=!s.cost;
  else if(t==='clear')resetFilters();
@@ -405,11 +465,11 @@ root.addEventListener('click',e=>{
  else if(t==='priceclear')resetOffers();
  else if(t==='toggle-palette')s.paletteOpen=!s.paletteOpen;
  else if(t==='allprices'||t==='standalone'){resetOffers();s.priceKey='';s.priceScope=t==='allprices'?'':'single'}
- else if(t==='emptycompare'){s.compare=[];s.choices={}}
- else if(t==='example'){s.compare=items.slice(0,2).map(item=>item.id);s.choices={}}
+ else if(t==='emptycompare')s.compare=[];
+ else if(t==='example'){s.compare=[];items.slice(0,2).forEach(item=>toggle(item))}
  else return;
- if((d.variantRow||d.quote||d.showquote)&&s.compare.includes(s.selected))s.choices[s.selected]=s.sku;
- if((d.variantRow||d.quote)&&s.sort)keepSelectedPage();
+ if(d.showquote){const o=byQuote.get(s.sku);s.confirmed.add(Quotes.evidence(o));remember(byKey.get(s.selected),o)}
+ if((d.variantRow||d.quote||d.confirm)&&s.sort)keepSelectedPage();
  const keyboard=e.detail===0,active=d.pick||d.row;
  const attr=keyboard?[...el.attributes].find(a=>a.name.startsWith('data-')):null;
  refresh();
@@ -420,40 +480,77 @@ root.addEventListener('click',e=>{
  if(d.view||d.home!==undefined||d.open||d.showquote||d.jump||(s.detail&&active&&root.clientWidth<756))if(root.getBoundingClientRect().top<0)root.scrollIntoView({block:'start',behavior:'instant'})
 });
 function mount(data,state){
- s={...base,compare:[],choices:{}};
+ s={...base,compare:[],choices:{},pending:{},amounts:{grams:100,model:'',support:'',flush:''},trials:new Map(),lastValid:new Map(),confirmed:new Set()};
  build(data);health=state;
  s.selected=items[0].id;
  render()
 }
 function updateSnapshot(data,state){
- // Retain an explicit choice only if its identity or dated revision is unambiguous.
- const prev=Object.entries(s.choices).map(([k,row])=>[k,row===-1?-1:byQuote.get(row)]);
- const current=s.sku===-1?-1:byQuote.get(s.sku),oldSelection=s.selected;
+ // Retain explicit choices only if identity, weight and terms remain unambiguous.
+ const oldSelection=s.selected,oldCurrent=s.sku,oldQuotes=byQuote,previousTime=health.when;
+ const prior=s.pending,selected=pick(byKey.get(oldSelection));
  const active=document.activeElement;
- const cursor=active?.dataset?.name,grams=active?.id==='fm-grams';
+ const cursor=active?.dataset?.name,amount=active?.dataset?.amount,manual=+active?.dataset?.trial;
  const position=cursor?active.selectionStart:null;
  if(!data?.items?.length||!data.offers?.length||!data.shades?.length||!data.variants?.length)throw Error('数据不完整，请先核对工作簿中的表格。');
+ for(const m of items)for(const group of m.group.values()){
+  const o=Quotes.select(group).offer;
+  if(o&&num(o.p))s.lastValid.set(o.signature,money(o.p)+' · '+health.when)
+ }
+ if(selected&&num(selected.p))s.lastValid.set(selected.signature,money(selected.p)+' · '+health.when);
  build(data);health=state;
  const index=by(allOffers,o=>o.signature);
+ const present=new Set(allOffers.map(Quotes.evidence));
+ for(const k of s.trials.keys())if(!present.has(k))s.trials.delete(k);
+ for(const k of s.confirmed)if(!present.has(k))s.confirmed.delete(k);
  function resolve(old){
-  if(old===-1)return -1;
-  if(!old)return 0;
-  const matches=index.get(old.signature)||[];
-  if(matches.length===1)return matches[0].row;
-  const dated=matches.filter(o=>o.date===old.date);
-  return dated.length===1?dated[0].row:-1
+  if(!old)return -1;
+  const series=byKey.get(old.id),offers=series?.group.get(Quotes.spec(old));
+  if(!s.confirmed.has(Quotes.evidence(old)))return Quotes.select(offers).offer?.row||-1;
+  const row=Quotes.restore(old,index),next=byQuote.get(row);
+  if(!next)return -1;
+  const group=byKey.get(next.id)?.group.get(Quotes.spec(next));
+  if(Quotes.select(group).why&&!s.confirmed.has(Quotes.evidence(next)))return -1;
+  return row
  }
- s.compare=s.compare.filter(k=>byKey.has(k));s.choices={};
- for(const [k,id]of prev)if(byKey.has(k))s.choices[k]=resolve(id);
+ function restoreSelection(id,row){
+  if(!row)return 0;
+  const m=byKey.get(id),last=prior[id];
+  const old=oldQuotes.get(row)||last?.old;
+  const resolved=resolve(old);
+  if(resolved!==-1){delete s.pending[id];return resolved}
+  const anchor=old||last,sk=anchor?.sk,locked=!!old||!!last?.locked;
+  const group=sk?(m.colorMap.get(sk)||[]).filter(o=>!locked||Quotes.packKey(o)===Quotes.packKey(anchor)):[];
+  const result=Quotes.select(group);
+  const previous=last?.old&&last.previous?last.previous:old&&num(old.p)?money(old.p)+' · '+previousTime:old?(s.lastValid.get(old.signature)||''):last?.previous;
+  s.pending[id]={sk,pack:anchor?.pack,w:anchor?.w,locked,old,previous,
+   why:old&&!['conflict','promotion','date'].includes(result.why)?'removed':result.why||'removed',candidates:result.candidates};
+  return -1
+ }
+ const priorCount=s.compare.length;
+ s.compare=s.compare.filter(k=>byKey.has(k.id)).map(k=>{
+  const old=oldQuotes.get(k.row)||k.previous;
+  const row=resolve(old);
+  return {...k,row,previous:row===-1?old:null}
+ });
+ for(const [k,row]of Object.entries(s.choices)){
+  if(byKey.has(k))s.choices[k]=restoreSelection(k,row);
+  else{delete s.choices[k];delete s.pending[k]}
+ }
  if(!byKey.has(s.priceKey)){s.priceKey='';s.priceColor=''}
  if(!byKey.has(s.selected)){s.selected=items[0].id;s.detail=false}
  if(s.priceColor&&!byKey.get(s.priceKey)?.colors.some(c=>c.sk===s.priceColor))s.priceColor='';
  if(!brands.includes(s.brand))s.brand='';
- s.sku=s.selected===oldSelection?resolve(current):0;
+ s.sku=s.selected===oldSelection?(oldCurrent?s.choices[s.selected]??restoreSelection(s.selected,oldCurrent):0):0;
+ const missing=s.selected!==oldSelection||priorCount!==s.compare.length;
+ s.changeNote=missing?'工作簿中的系列已移除，请重新选择。':'';
+ if(selected&&num(selected.p)&&!num(pick(byKey.get(s.selected))?.p)&&!missing&&!s.sku)
+  s.changeNote='原规格 '+specName(selected)+' 上次有效价 '+money(selected.p)+'。当前报价待核，已暂停计价。';
  keepSelectedPage();
  render();
  if(cursor){fieldFocus(cursor);const f=q('[data-name="'+cursor+'"]');if(position!=null&&f)f.setSelectionRange(position,position)}
- if(grams)q('#fm-grams')?.focus({preventScroll:true});
+ if(amount)q('[data-amount="'+amount+'"]')?.focus({preventScroll:true});
+ if(manual)q('[data-trial="'+resolve(oldQuotes.get(manual))+'"]')?.focus({preventScroll:true})
 }
 
 /* CONNECTION */

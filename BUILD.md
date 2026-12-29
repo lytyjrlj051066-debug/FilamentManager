@@ -1,6 +1,6 @@
 # 构建与测试
 
-普通使用请前往 [GitHub Releases](https://github.com/lytyjrlj051066-debug/FilamentManager/releases) 下载 Windows 便携包。以下步骤适用于从源码构建。
+以下步骤适用于从源码构建 v1.1.0 本地便携包。公开发行记录独立管理。
 
 ## 环境
 
@@ -27,13 +27,15 @@ python -B desktop/compile.py
 ```powershell
 $env:QA_BROWSER = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
 node tests/integration.cjs
+python -B tests/sources.py
 python -B tests/lifecycle.py
 ```
 
 - Chrome 位于其他目录时，将 `QA_BROWSER` 指向实际可执行文件。Playwright 已配有 Chromium 时可以省略这个变量。Python 命令名不同可设置 `PYTHON`。
 - 集成测试使用 `--audit <临时目录>` 启动无界面会话，将虚构工作簿放在 `audit` 下含中文和空格的独立目录，不读取真实桌面。关闭外部网页请求并检查是否发生意外访问。
-- 测试覆盖首次打开、显式示例、自动切换、刷新、分色、盘型、排序翻页、价格变更、对比、筛选、缺价、工作簿异常及恢复。包含宽 1440 和 390 像素的视口检查。
+- 测试覆盖首次打开、显式示例、自动切换、刷新、分色、盘型、排序翻页、价格变更、对比、筛选、缺价、工作簿异常及恢复。包含宽 1440、390 和 360 像素的视口检查。扩展场景覆盖优惠条件、同日报价换序、日期合法性、同系列多规格对比、分项用量、复购价和新品牌。
 - 设置 `QA_SHOTS=1` 可在测试目录生成示例截图。需要复测已解压的便携包时，将 `QA_EXE` 指向其中的 EXE，保留旁边的示例目录。
+- 数据源测试用模拟选择代替系统文件对话框。验证成功后才保存路径、配置损坏、写入受阻、同源限制、重复启动通知及独占锁释放后的恢复。共享模式与真实启动共用单实例事件循环，测试使用不同的事件名称。
 - 生命周期测试开启两个独立检查会话，确认主动关闭与闲置约 60 秒后的退出。它不会拉起桌面浏览器窗口。
 - 测试案例只改写从仓库虚构模板派生的文件。若有私人数据，请留在版本库外。不要提交 `audit` 和 `dist`。
 
@@ -41,10 +43,10 @@ python -B tests/lifecycle.py
 
 ```powershell
 python -B tools/package_release.py
-Get-FileHash -Algorithm SHA256 -LiteralPath 'dist/v1.0.0/FilamentManager-v1.0.0-win-x64.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'dist/v1.1.0/FilamentManager-v1.1.0-win-x64.zip'
 ```
 
-默认输出到 `dist/v1.0.0`，可用 `--out` 指定未包含同名压缩包与校验文件的目录。打包工具会核对构建输入、程序及示例的摘要，且只收入 EXE、使用说明和示例工作簿。生成的 `SHA256SUMS.txt` 用于核对 ZIP。不同编译时间或编译器版本可能改变 EXE 摘要，正式下载包请使用同一发布页的校验值。
+默认输出到 `dist/v1.1.0`，可用 `--out` 指定未包含同名压缩包与校验文件的目录。打包工具会核对构建输入、程序及示例的摘要，且只收入 EXE、使用说明和示例工作簿。生成的 `SHA256SUMS.txt` 用于核对 ZIP。不同编译时间或编译器版本可能改变 EXE 摘要，正式下载包请使用同一发布页的校验值。
 
 ## 验证范围
 

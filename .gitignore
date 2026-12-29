@@ -18,6 +18,7 @@
 *.db
 *.sqlite*
 *.tmp
+workbook.local.txt
 .env*
 *.csv
 *.json

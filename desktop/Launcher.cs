@@ -13,23 +13,28 @@ using System.Windows.Forms;
 
 [assembly:AssemblyTitle("3D打印耗材管家")]
 [assembly:AssemblyProduct("3D打印耗材管家")]
-[assembly:AssemblyDescription("自动只读打开桌面耗材整理表")]
+[assembly:AssemblyDescription("只读同步本机耗材整理表")]
 
 namespace FilamentManager {
  internal sealed class Workbook {
     internal const string FileName = "3D打印耗材整理表.xlsx";
     internal const int SizeLimit = 48 * 1024 * 1024;
     readonly string path;
+    static long serial;
+    readonly long instance=Interlocked.Increment(ref serial);
+    public string FilePath {get{return path;}}
+    public readonly string Mode;
     FileSystemWatcher watcher;
     long counter;
-    public Workbook(string desktop, bool monitor = true) {
+    public Workbook(string desktop, bool monitor = true, string selected = null, bool badConfig = false) {
         if (String.IsNullOrWhiteSpace(desktop) || !Path.IsPathRooted(desktop))
             throw new DirectoryNotFoundException("无法定位 Windows 桌面。");
-        path = Path.Combine(desktop, FileName);
+        path = selected ?? Path.Combine(desktop, FileName);
+        Mode = badConfig ? "fallback" : selected==null ? "desktop" : "custom";
         if (!monitor) return;
         // Watching and periodic file metadata checks work independently. No write access.
         try {
-            watcher = new FileSystemWatcher(desktop, FileName);
+            watcher = new FileSystemWatcher(Path.GetDirectoryName(path), Path.GetFileName(path));
             watcher.IncludeSubdirectories = false;
             watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName | NotifyFilters.CreationTime;
             watcher.Changed += Changed;
@@ -50,7 +55,7 @@ namespace FilamentManager {
             if (!info.Exists) return "missing";
             if (info.Length > SizeLimit) return "large";
             if (info.Length == 0) return "empty";
-            return info.LastWriteTimeUtc.Ticks.ToString("x") + "-" + info.Length.ToString("x") + "-" + Interlocked.Read(ref counter).ToString("x");
+            return instance.ToString("x") + "-" + info.LastWriteTimeUtc.Ticks.ToString("x") + "-" + info.Length.ToString("x") + "-" + Interlocked.Read(ref counter).ToString("x");
         } catch (UnauthorizedAccessException) { return "denied"; }
           catch (IOException) { return "busy"; }
     }
@@ -85,7 +90,12 @@ namespace FilamentManager {
 
  internal sealed class LocalApp : IDisposable {
     static readonly Encoding UTF8 = new UTF8Encoding(false);
-    readonly Workbook source;
+    volatile Workbook source;
+    readonly string desktopFolder, settingsFile;
+    readonly bool audit;
+    readonly object sourceLock = new object();
+    Workbook candidate;
+    int picking;
     readonly string exampleFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "examples");
     readonly byte[] page;
     readonly TcpListener listener;
@@ -99,13 +109,16 @@ namespace FilamentManager {
     int viewers;
     public string Url {get {return origin+route;}}
     public bool InUse {get {return Interlocked.CompareExchange(ref viewers,0,0)>0;}}
-    public LocalApp(string desktop) {
+    public LocalApp(string desktop, bool inspect = false) {
         using(var file=Assembly.GetExecutingAssembly().GetManifestResourceStream("Manager.Page"))
         using(var output=new MemoryStream()) {
             if(file==null) throw new InvalidOperationException("应用资源缺失。");
             file.CopyTo(output); page=output.ToArray();
         }
-        source=new Workbook(desktop);
+        desktopFolder=desktop;
+        audit=inspect;
+        settingsFile=Path.Combine(audit?desktop:AppDomain.CurrentDomain.BaseDirectory,"workbook.local.txt");
+        source=LoadSelection();
         var token=new byte[24];
         using(var random=RandomNumberGenerator.Create()){random.GetBytes(token);}
         route="/"+BitConverter.ToString(token).Replace("-","").ToLowerInvariant()+"/";
@@ -117,16 +130,127 @@ namespace FilamentManager {
         Visit();
         new Thread(Accept) {IsBackground=true,Name="本机耗材页"}.Start();
     }
+    static string SourceHeaders(Workbook book){
+        return "X-Workbook-Name: "+Convert.ToBase64String(UTF8.GetBytes(book.FilePath))+"\r\n"+
+               "X-Workbook-Mode: "+book.Mode+"\r\n";
+    }
+    string CheckPath(string value){
+        if(String.IsNullOrWhiteSpace(value)||value.Length>4096||value.Length<4||
+           !Char.IsLetter(value[0])||value[1]!=':'||value[2]!='\\'||value.IndexOf(':',2)>=0||
+           !String.Equals(Path.GetExtension(value),".xlsx",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException();
+        string path=Path.GetFullPath(value);
+        if(Path.GetFileName(path).StartsWith("~$",StringComparison.Ordinal))throw new InvalidDataException();
+        if(audit&&!String.Equals(Path.GetDirectoryName(path),desktopFolder.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException();
+        var drive=new DriveInfo(Path.GetPathRoot(path));
+        if(drive.DriveType==DriveType.Network||drive.DriveType==DriveType.CDRom)
+            throw new InvalidDataException();
+        return path;
+    }
+    Workbook LoadSelection(){
+        try{
+            var config=new FileInfo(settingsFile);
+            if(!config.Exists)return new Workbook(desktopFolder);
+            if(config.Length>16384||(config.Attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException();
+            string path=CheckPath(File.ReadAllText(settingsFile,new UTF8Encoding(false,true)).TrimEnd('\r','\n'));
+            return new Workbook(desktopFolder,true,path);
+        }catch(Exception e){
+            if(e is OutOfMemoryException||e is StackOverflowException)throw;
+            return new Workbook(desktopFolder,true,null,true);
+        }
+    }
+    void Remember(string path){
+        if(path==null){
+            if(File.Exists(settingsFile)||Directory.Exists(settingsFile))File.Delete(settingsFile);
+            return;
+        }
+        string tmp=settingsFile+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                byte[] data=UTF8.GetBytes(path);
+                f.Write(data,0,data.Length);
+                f.Flush(true);
+            }
+            if(File.Exists(settingsFile))File.Replace(tmp,settingsFile,null);
+            else File.Move(tmp,settingsFile);
+        }finally{if(File.Exists(tmp))File.Delete(tmp);}
+    }
+    string ChooseFile(){
+        if(audit){
+            string test=Path.Combine(desktopFolder,"选中 样例.xlsx");
+            return File.Exists(test)?test:null;
+        }
+        string selected=null;Exception failure=null;
+        var thread=new Thread(delegate(){
+            try{
+                using(var picker=new OpenFileDialog()){
+                    picker.Title="选择本机耗材工作簿（只读）";
+                    picker.CheckFileExists=true;picker.CheckPathExists=true;
+                    picker.Multiselect=false;picker.RestoreDirectory=true;
+                    picker.InitialDirectory=Path.GetDirectoryName(source.FilePath);
+                    picker.Filter="Excel 工作簿 (*.xlsx)|*.xlsx";
+                    if(picker.ShowDialog()==DialogResult.OK)selected=picker.FileName;
+                }
+            }catch(Exception e){failure=e;}
+        }){IsBackground=true};
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();thread.Join();
+        if(failure!=null)throw new IOException("无法打开工作簿选择窗口。",failure);
+        return selected;
+    }
+    void ChangeSelection(string request,Dictionary<string,string> headers,NetworkStream stream){
+        if(request!="choose"&&request!="accept"&&request!="default"){Reject(stream);return;}
+        if(Interlocked.CompareExchange(ref picking,1,0)!=0){
+            Send(stream,"409 Conflict","text/plain",UTF8.GetBytes("selecting"));return;
+        }
+        Visit();
+        try{
+            if(request=="choose"){
+                lock(sourceLock){candidate=null;}
+                string path=ChooseFile();
+                if(path==null){Send(stream,"204 No Content","text/plain",new byte[0]);return;}
+                var next=new Workbook(desktopFolder,false,CheckPath(path));
+                string revision;
+                byte[] data=next.Read(out revision);
+                if(data==null){Send(stream,"503 Service Unavailable","text/plain",UTF8.GetBytes(revision));return;}
+                lock(sourceLock){candidate=next;}
+                Send(stream,"200 OK","application/octet-stream",data,"X-Workbook-Revision: "+revision+"\r\n");
+                return;
+            }
+            lock(sourceLock){
+                string location=null;
+                if(request=="accept"){
+                    string expected;
+                    if(candidate==null||!headers.TryGetValue("X-Workbook-Revision",out expected)||
+                        expected.IndexOf('-')<0||expected!=candidate.Stamp()){
+                        Send(stream,"409 Conflict","text/plain",UTF8.GetBytes("changed"));return;
+                    }
+                    location=candidate.FilePath;
+                }
+                if(closing.WaitOne(0)){Reject(stream);return;}
+                // Change the active watcher only after the location was saved successfully.
+                Remember(location);
+                var previous=source;
+                source=new Workbook(desktopFolder,true,location);
+                previous.Close();candidate=null;
+                Send(stream,"200 OK","text/plain",UTF8.GetBytes(source.Stamp()),SourceHeaders(source));
+            }
+        }catch(InvalidDataException){Send(stream,"400 Bad Request","text/plain",UTF8.GetBytes("unsupported"));}
+         catch(UnauthorizedAccessException){Send(stream,"403 Forbidden","text/plain",UTF8.GetBytes("settings"));}
+         catch(IOException){Send(stream,"409 Conflict","text/plain",UTF8.GetBytes("settings"));}
+         finally{Interlocked.Exchange(ref picking,0);Visit();}
+    }
     public void Visit(){Interlocked.Exchange(ref lastVisit,age.ElapsedMilliseconds);}
     public void Reload(){Visit();source.Signal();}
     public bool Done() {
-        return closing.WaitOne(0)||(!InUse && age.ElapsedMilliseconds-Interlocked.Read(ref lastVisit)>=60000L);
+        return closing.WaitOne(0)||(!InUse && Interlocked.CompareExchange(ref picking,0,0)==0 && age.ElapsedMilliseconds-Interlocked.Read(ref lastVisit)>=60000L);
     }
     public void Quit(){closing.Set();}
     public void Dispose(){
         closing.Set();
         listener.Stop();
-        source.Close();
+        lock(sourceLock){source.Close();if(candidate!=null)candidate.Close();}
     }
     void Accept() {
         while(!closing.WaitOne(0)){
@@ -180,7 +304,7 @@ namespace FilamentManager {
             using(NetworkStream s=c.GetStream()){
                 int left=24576;long until=age.ElapsedMilliseconds+4000;
                 var first=HeaderLine(s,ref left).Split(' ');
-                if(first.Length!=3||first[0]!="GET"||(first[2]!="HTTP/1.1"&&first[2]!="HTTP/1.0")||
+                if(first.Length!=3||(first[0]!="GET"&&first[0]!="POST")||(first[2]!="HTTP/1.1"&&first[2]!="HTTP/1.0")||
                     !first[1].StartsWith(route,StringComparison.Ordinal)){Reject(s);return;}
                 string request=first[1].Substring(route.Length);
                 var headers=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
@@ -194,18 +318,34 @@ namespace FilamentManager {
                     if(headers.ContainsKey(name)){Reject(s);return;}
                     headers.Add(name,value);
                 }
-                string originValue,hostValue,site;
+                string originValue,hostValue,site,contentLength,action;
+                bool post=first[0]=="POST";
                 if(!headers.TryGetValue("Host",out hostValue)||hostValue!=host||
                    (headers.TryGetValue("Origin",out originValue)&&originValue!=origin)||
                    (headers.TryGetValue("Sec-Fetch-Site",out site)&&site!="same-origin"&&site!="none")||
-                   headers.ContainsKey("Transfer-Encoding")||headers.ContainsKey("Content-Length")){
+                   headers.ContainsKey("Transfer-Encoding")||
+                   (headers.TryGetValue("Content-Length",out contentLength)&&(!post||contentLength!="0"))){
                    Reject(s);return;
                 }
+                if(post){
+                    // No request can supply a path. Only this app's same-origin UI may
+                    // open the native picker or remember a just-validated candidate.
+                    if(!headers.TryGetValue("Origin",out originValue)||originValue!=origin||
+                       !headers.TryGetValue("Sec-Fetch-Site",out site)||site!="same-origin"||
+                       !headers.TryGetValue("X-Workbook-Action",out action)||action!=request){
+                        Reject(s);return;
+                    }
+                    ChangeSelection(request,headers,s);return;
+                }
+                bool trustedRead=headers.TryGetValue("Sec-Fetch-Site",out site)&&site=="same-origin"&&
+                    headers.TryGetValue("X-Workbook-Action",out action)&&action=="read";
+                if(request=="book"&&!trustedRead){Reject(s);return;}
                 switch(request){
                     case "":
                         Visit();Send(s,"200 OK","text/html; charset=utf-8",page);break;
                     case "state":
-                        Visit();Send(s,"200 OK","text/plain; charset=utf-8",UTF8.GetBytes(source.Stamp()));break;
+                        Visit();Workbook active=source;
+                        Send(s,"200 OK","text/plain; charset=utf-8",UTF8.GetBytes(active.Stamp()),trustedRead?SourceHeaders(active):"");break;
                     case "example":
                     case "book":
                         Visit();
@@ -215,8 +355,8 @@ namespace FilamentManager {
                             Workbook book = request == "example" ? new Workbook(exampleFolder, false) : source;
                             string revision;
                             byte[] body=book.Read(out revision);
-                            if(body==null) Send(s,"503 Service Unavailable","text/plain; charset=utf-8",UTF8.GetBytes(revision));
-                            else Send(s,"200 OK","application/octet-stream",body,"X-Workbook-Revision: "+revision+"\r\n");
+                            if(body==null) Send(s,"503 Service Unavailable","text/plain; charset=utf-8",UTF8.GetBytes(revision),SourceHeaders(book));
+                            else Send(s,"200 OK","application/octet-stream",body,"X-Workbook-Revision: "+revision+"\r\n"+SourceHeaders(book));
                         }finally{books.Release();}
                         break;
                     case "watch":
@@ -251,8 +391,9 @@ namespace FilamentManager {
     static string DesktopDirectory(){
         return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolderOption.DoNotVerify);
     }
-    static string InstallationKey(){
+    static string InstallationKey(string auditFolder){
         var folder=Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).ToUpperInvariant();
+        if(auditFolder!=null)folder+="\nAUDIT\n"+auditFolder.ToUpperInvariant();
         using(var hasher=SHA256.Create()){
             var digest=hasher.ComputeHash(Encoding.UTF8.GetBytes(folder+"\n"+Environment.UserName));
             return @"Local\FilamentLocal."+BitConverter.ToString(digest,0,10).Replace("-","");
@@ -275,55 +416,59 @@ namespace FilamentManager {
     }
 
     // Inspection launches never touch the desktop UI. A required folder holds a fixture with
-    // the same fixed filename. Requests cannot change the folder or the workbook name.
-    static int Inspect(string[] args){
-        if(args.Length!=2 || String.IsNullOrWhiteSpace(args[1])) return 2;
-        string folder=Path.GetFullPath(args[1]);
-        using(var app=new LocalApp(folder)){
-            var output=new StreamWriter(Console.OpenStandardOutput(),Encoding.ASCII){AutoFlush=true};
-            output.WriteLine(app.Url);
-            var input=new Thread(delegate(){
-                try{
-                    var r=new StreamReader(Console.OpenStandardInput());
-                    for(;;){
-                        var cmd=r.ReadLine();
-                        if(cmd==null)return;
-                        if(cmd=="exit"){app.Quit();return;}
-                        if(cmd=="refresh")app.Reload();
+    // the default workbook. The simulated picker is also confined to that folder.
+    static void Inspect(LocalApp app){
+        var output=new StreamWriter(Console.OpenStandardOutput(),Encoding.ASCII){AutoFlush=true};
+        output.WriteLine(app.Url);
+        var input=new Thread(delegate(){
+            try{
+                var r=new StreamReader(Console.OpenStandardInput());
+                for(;;){
+                    var cmd=r.ReadLine();
+                    if(cmd==null)return;
+                    if(cmd=="exit"){app.Quit();return;}
+                    if(cmd=="refresh")app.Reload();
+                }
+            }catch(IOException){}
+        }){IsBackground=true};
+        input.Start();
+    }
+
+    // The hidden shared-session check uses the same event and reload loop, with
+    // a different key so a test can never signal the user's live installation.
+    static int Run(string folder,bool audit,bool shared){
+        bool first=true;
+        using(var launch=shared?new EventWaitHandle(false,EventResetMode.AutoReset,
+            InstallationKey(audit?folder:null)+".open",out first):null){
+            if(!first){launch.Set();return 0;}
+            using(var app=new LocalApp(folder,audit)){
+                var clock=Stopwatch.StartNew();
+                if(audit)Inspect(app);else OpenBrowser(app.Url);
+                while(!app.Done()){
+                    if(launch==null){Thread.Sleep(160);continue;}
+                    if(launch.WaitOne(350)){
+                        app.Reload();
+                        if(!audit&&clock.ElapsedMilliseconds>=1800){
+                            OpenBrowser(app.Url);
+                            clock.Restart();
+                        }
                     }
-                }catch(IOException){}
-            }){IsBackground=true};
-            input.Start();
-            while(!app.Done())Thread.Sleep(160);
+                }
+            }
         }
         return 0;
     }
 
     [STAThread]
     static int Main(string[] args){
-        bool audit=args.Length>0 && args[0]=="--audit";
+        bool audit=args.Length>0 && (args[0]=="--audit"||args[0]=="--audit-shared");
         try{
-            if(audit)return Inspect(args);
-            if(args.Length!=0)return 2;
-            string name=InstallationKey();
-            bool first;
-            using(var launch=new EventWaitHandle(false,EventResetMode.AutoReset,name+".open",out first)){
-                if(!first){launch.Set();return 0;}
-                using(var app=new LocalApp(DesktopDirectory())){
-                    var clock=Stopwatch.StartNew();
-                    OpenBrowser(app.Url);
-                    while(!app.Done()){
-                        if(launch.WaitOne(350)){
-                            app.Reload();
-                            if(clock.ElapsedMilliseconds>=1800){
-                                OpenBrowser(app.Url);
-                                clock.Restart();
-                            }
-                        }
-                    }
-                }
+            if(audit){
+                if(args.Length!=2 || String.IsNullOrWhiteSpace(args[1]))return 2;
+                return Run(Path.GetFullPath(args[1]),true,args[0]=="--audit-shared");
             }
-            return 0;
+            if(args.Length!=0)return 2;
+            return Run(DesktopDirectory(),false,true);
         }catch(Exception error){
             if(audit){
                 var writer=new StreamWriter(Console.OpenStandardError(),new UTF8Encoding(false)){AutoFlush=true};

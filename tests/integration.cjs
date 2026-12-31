@@ -82,6 +82,7 @@ async function run() {
       await page.evaluate(()=>document.activeElement?.blur());
       await page.mouse.move(1,1);
       await page.evaluate(()=>document.fonts.ready);
+      await $('#fm-flash').waitFor({state:'hidden'});
       await delay(330);
       await page.screenshot({path:path.join(scratch,name+'.png'),fullPage:true,animations:'disabled'});
     };
@@ -95,15 +96,17 @@ async function run() {
     assert.match(await text('.fm-total'),/12 个系列/);
     assert.equal(await $('.fm-brands button').count(),4);
     assert.equal(await $('.fm-shades [data-variant-row]').count(),6);
+    await click('[data-do=info]');
     assert.equal(await $('.fm-plate').count(),4);
     assert.equal(await $('.fm-device').count(),6);
-    assert.match(await text('.fm-costline'),/0\.0480/);
+    await click('[data-do=close-panel]');
+    assert.match(await text('.fm-pack button[aria-pressed=true] .fm-costline'),/0\.0480/);
     assert.equal(await wide(),0);
     await shot('catalog');
     await click('[data-view=sync]');
     const info=await text('.fm-sync');
     assert.match(info,/39 条/);assert.match(info,/63 条/);
-    assert.match(await text('.fm-credits'),/v1\.1\.0/);
+    assert.match(await text('.fm-credits'),/v1\.2\.0/);
     await click('[data-io=close-demo]');
     await $('[data-io=example]').waitFor();
     await click('[data-io=example]');await cash(48);
@@ -113,12 +116,13 @@ async function run() {
     await click('[data-do=cost]');
     await $('#fm-grams').fill('250');
     await wait('.fm-calc [data-cost]','¥14.50');
+    await click('[data-do=close-panel]');
     await click('.fm-shades [aria-label*="SC02"]');
     assert.match(await text('.fm-chunk h3'),/SC02/);
-    assert.equal(await text('.fm-pack button[aria-pressed=true]'),'含盘');
+    assert.equal(await $('.fm-pack button[aria-pressed=true]').getAttribute('data-pack-name'),'含盘');
     await click('.fm-shades [aria-label*="SC01"]');await cash(58);
     await click('.fm-pack button:has-text("无盘")');await cash(48);
-    await wait('.fm-calc [data-cost]','¥12.00');
+    await wait('[data-quick-cost]','¥12.00');
     await click('[data-current]');
     assert.equal(await $('.fm-offers tbody tr').count(),2);
     await $('[data-field=pack]').selectOption('含盘');
@@ -170,14 +174,15 @@ async function run() {
     assert(fs.readFileSync(target).equals(sample));
     await click('.fm-pack button:has-text("含盘")');
     await click('[data-do=cost]');await $('#fm-grams').fill('250');
-    await click('[data-compare="6"]');
+    await click('[data-do=close-panel]');await click('[data-compare="6"]');await click('[data-do=cost]');
     installCase('changed');
     await cash(62);
     await wait('.fm-calc [data-cost]','¥15.50');
-    assert.equal(await text('.fm-pack button[aria-pressed=true]'),'含盘');
+    await click('[data-do=close-panel]');
+    assert.equal(await $('.fm-pack button[aria-pressed=true]').getAttribute('data-pack-name'),'含盘');
     assert(await $('[data-compare="6"]').isChecked());
     await click('[data-quote="7"]');await cash(52);
-    assert.equal(await text('.fm-pack button[aria-pressed=true]'),'无盘');
+    assert.equal(await $('.fm-pack button[aria-pressed=true]').getAttribute('data-pack-name'),'无盘');
     assert(fs.readFileSync(target).equals(fs.readFileSync(path.join(scratch,'changed.xlsx'))));
     publish(Buffer.from('incomplete'));
     await $('.fm-notice').waitFor();await cash(52);
@@ -197,7 +202,7 @@ async function run() {
       installCase('same-link');await cash(58);
       installCase('same-link-revised');await cash(48);
       installCase('spools');
-      await page.waitForFunction(()=>!document.querySelector('.fm-actions a'));
+      await page.waitForFunction(()=>!document.querySelector('.fm-detail .fm-shop'));
       await click('[data-sort=p]');await click('[data-pick="6"]');
       await click('.fm-pack button:has-text("含盘")');await cash(999);
       assert.match(await text('.fm-pagination'),/2 \/ 2/);
@@ -207,7 +212,7 @@ async function run() {
       await query.fill('SC01');
       await wait('.fm-list .fm-price','待核价');
       assert.match(await text('.fm-detail .fm-highlight'),/该颜色待核价/);
-      assert.equal(await $('.fm-actions a').count(),0);
+      assert.equal(await $('.fm-detail .fm-shop').count(),0);
       await click('[data-current]');
       assert.match(await text('.fm-empty'),/该颜色没有对应的报价记录/);
       publish(sample);
@@ -217,15 +222,16 @@ async function run() {
       installCase('emptyprice');await wait('.fm-cash','待核价');
       installCase('zero');await cash(0);
       installCase('weight');await cash(48);
-      assert.match(await text('.fm-costline'),/克价待核/);
-      installCase('custom');await $('.fm-actions a').waitFor();
+      assert.match(await text('.fm-pack button[aria-pressed=true] .fm-costline'),/克价待核/);
+      installCase('custom');await $('.fm-detail .fm-shop').waitFor();
       await page.reload({waitUntil:'domcontentloaded'});await cash(48);
       assert.match(await text('.fm-hero p'),/<b>plain text<\/b>/);
       assert.equal(await $('.fm-hero p b').count(),0);
-      assert.equal(await $('.fm-actions a').getAttribute('href'),'https://example.com/series');
+      assert.equal(await $('.fm-detail .fm-shop').getAttribute('href'),'https://example.com/series');
       assert.equal(await $('a[href^="file:"]').count(),0);
+      await click('[data-do=info]');
       assert.deepEqual(await $('.fm-plate b').allTextContents(),['涂胶','免胶','免胶','涂胶']);
-      await click('[data-current]');
+      await click('[data-do=close-panel]');await click('[data-current]');
       assert.equal(await $('.fm-offers a').count(),1);
       await click('[data-jump]');
       installCase('duplicate');
@@ -233,13 +239,15 @@ async function run() {
       assert.equal(await $('.fm-cash').count(),0);
       installCase('conflict');
       await wait('.fm-hero p','链接有冲突');
-      assert.equal(await $('.fm-actions a').count(),0);
+      assert.equal(await $('.fm-detail .fm-shop').count(),0);
       await page.reload({waitUntil:'domcontentloaded'});await $('.fm-detail .fm-highlight').waitFor();
       assert.equal(await $('.fm-cash').count(),0);
       publish(sample);await cash(48);
       console.log('PASS malformed columns, scores, null and zero prices, ambiguous quotes, plate aliases, link allowlist');
     }
     if(!quick)await require('./upgrade.cjs')({scratch,target,page,$,cash,click,text,wait,shot,wide,publish,sample,installCase});
+    await require('./bench.cjs')({page,$,cash,click,text,wait,shot,wide});
+    if(process.env.QA_RELOADS)await require('./reload.cjs')({page,cash,publish,sample,installCase});
     assert.deepEqual(issues,[]);assert.deepEqual(unexpected,[]);
     assert(fs.readFileSync(target).equals(sample));
     assert(fs.readFileSync(source).equals(sample)&&fs.readFileSync(demo).equals(sample));
@@ -254,4 +262,4 @@ async function run() {
     if(process.env.QA_SHOTS)console.log('Screenshots:',scratch);
   }
 }
-run().catch(error=>{console.error(error.message);console.error(error.stack?.split('\n').filter(x=>x.includes('integration.cjs')).join('\n'));process.exitCode=1});
+run().catch(error=>{console.error(error.message);console.error(error.stack?.split('\n').filter(x=>/integration|upgrade|bench/.test(x)).join('\n'));process.exitCode=1});

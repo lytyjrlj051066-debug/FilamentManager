@@ -19,12 +19,12 @@ function priceNote(o){
  const flag=Quotes.first(o)?'首单优惠已含在规格价中。':Quotes.promotion(o)?'按所选条件估算首购。':'';
  return flag+note+' 试算仅本窗口有效。'
 }
-function priceBox(o){
+function priceBox(o,comparison=false){
  const initial=Quotes.repeat(o),manual=trial(o);
  const cash=mode=>'<div><span>'+mode+'</span><strong '+(mode==='首购材料费'?'data-cost':'data-repeat')+'="'+o.row+'">'+cost(o,mode==='复购材料费')+'</strong></div>';
  const input='<label class="fm-trial">复购试算（元 / 份）<input type="number" min="0" max="999999" step="any" data-trial="'+o.row+'" placeholder="'+(num(initial)?initial:'待核')+'" aria-label="复购试算 '+esc(o.color||o.name)+'" value="'+esc(manual??'')+'"></label>';
  const parts=s.mode==='parts'?'<div class="fm-parts-fee">'+Object.entries(partNames).map(([k,v])=>'<span>'+v+' <b data-component="'+k+'" data-for="'+o.row+'">'+breakdown(o,k)+'</b></span>').join('')+'</div>':'';
- return '<div class="fm-estimate">'+cash('首购材料费')+cash('复购材料费')+'</div>'+parts+input+
+ return (comparison?'':'<div class="fm-estimate">'+cash('首购材料费')+cash('复购材料费')+'</div>')+parts+input+
   '<small class="fm-cost-note"><span data-trial-note="'+o.row+'">'+esc(priceNote(o))+'</span><span data-trial-error="'+o.row+'" hidden> 限 0 至 999999 元。</span></small>'
 }
 function breakdown(o,key){
@@ -56,7 +56,10 @@ function updateCosts(el){
   q('[data-trial-note="'+o.row+'"]').textContent=priceNote(o);
   q('[data-trial-error="'+o.row+'"]').hidden=!invalid
  }
- const err=q('#fm-grams-msg');if(err)err.hidden=!amountError();
+ space.querySelectorAll('#fm-grams-msg,#fm-fast-msg').forEach(msg=>msg.hidden=!amountError());
+ space.querySelectorAll('[data-quick-cost]').forEach(k=>k.textContent=cost(byQuote.get(+k.dataset.quickCost)));
+ syncBars();
+ space.querySelectorAll('[data-repeat-price]').forEach(k=>k.textContent=money(repeatPrice(byQuote.get(+k.dataset.repeatPrice))));
  space.querySelectorAll('[data-total]').forEach(k=>k.textContent=gramsText());
  space.querySelectorAll('[data-cost]').forEach(k=>k.textContent=cost(byQuote.get(+k.dataset.cost)));
  space.querySelectorAll('[data-repeat]').forEach(k=>k.textContent=cost(byQuote.get(+k.dataset.repeat),true));

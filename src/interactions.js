@@ -23,26 +23,32 @@ new ResizeObserver(()=>moveTrack()).observe(nav);
 if(document.fonts?.ready)document.fonts.ready.then(moveTrack);
 function hideTip(){tooltip.hidden=true}
 function showTip(target){
- const tip=target?.closest?.('[data-tip]');if(!tip)return;
+ const tip=target?.closest?.('[data-tip]');if(!tip||q('dialog[open]'))return;
  tooltip.textContent=tip.dataset.tip;tooltip.hidden=false;
  const b=tip.getBoundingClientRect(),r=tooltip.getBoundingClientRect();
  const x=Math.max(6,Math.min(innerWidth-r.width-6,b.x+(b.width-r.width)/2));
  tooltip.style.left=x+'px';
- tooltip.style.top=(b.top>r.height+12?b.top-r.height-9:b.bottom+8)+'px'
+ tooltip.style.top=Math.max(6,Math.min(innerHeight-r.height-6,b.top>r.height+12?b.top-r.height-9:b.bottom+8))+'px'
 }
 root.addEventListener('pointerover',e=>{if(e.pointerType==='mouse')showTip(e.target)});
 root.addEventListener('pointerout',e=>{if(e.target.closest('[data-tip]'))hideTip()});
 root.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))showTip(e.target)});
 root.addEventListener('focusout',hideTip);
 window.addEventListener('scroll',hideTip,{passive:true,capture:true});
-window.addEventListener('resize',hideTip,{passive:true});
+window.addEventListener('resize',()=>{
+ hideTip();
+ if(isNarrow()&&q('.fm-dialog[open]')){
+  s.detail=true;q('.fm-grid')?.classList.add('show-detail')
+ }
+},{passive:true});
 document.addEventListener('keydown',e=>{
  if(e.isComposing||e.metaKey||e.altKey||e.ctrlKey)return;
+ if(q('dialog[open]'))return;
  if(e.key==='Escape'){
   hideTip();q('#fm-flash').hidden=true;
   if(e.target.closest('input,select'))return;
-  if(s.view==='catalog'&&s.detail&&root.clientWidth<=755){s.detail=false;refresh();q('[data-pick="'+byKey.get(s.selected)?.row+'"]')?.focus()}
+  if(s.view==='catalog'&&s.detail&&isNarrow()){s.detail=false;refresh();q('[data-pick="'+byKey.get(s.selected)?.row+'"]')?.focus()}
  }else if(e.key==='/'&&!e.target.closest('input,textarea,select,[contenteditable]')){
-  const bar=q('.fm-search input');if(bar){e.preventDefault();bar.focus();bar.select()}
+  const bar=q('.fm-search input');if(bar?.offsetWidth){e.preventDefault();bar.focus();bar.select()}
  }
 });

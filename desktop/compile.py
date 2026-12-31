@@ -73,6 +73,7 @@ if __name__=="__main__":
                     "/optimize+","/warn:4","/warnaserror+","/utf8output","/debug-",
                     "/reference:System.dll","/reference:System.Core.dll","/reference:System.Windows.Forms.dll",
                     "/win32icon:"+str(icon),"/resource:"+str(resource)+",Manager.Page",
+                    "/resource:"+str(ROOT/"assets"/"spool-surface.png")+",Manager.SpoolSurface",
                     "/out:"+str(exe),str(version),str(HERE/"Launcher.cs")],
                     cwd=output,env=env,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
     sample=output/"examples"/SAMPLE.name

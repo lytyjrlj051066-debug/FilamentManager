@@ -91,11 +91,12 @@ function syncPage(){
  const facts=list=>'<dl class="fm-facts">'+list.map(([k,t])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(t)+'</dd></div>').join('')+'</dl>';
  const state=live.example?'正在浏览虚构示例':health.state==='broken'?'读取异常，保留上次有效数据':live.loading?'正在读取工作簿':'已连接工作簿';
  const note=live.example?'可以选择本机 .xlsx 文件，或将同名表格保存到桌面。':health.message||'Excel 保存后会自动刷新。读取期间可以继续浏览，筛选条件与对比项会保留。';
+ const catalogVariants=allVariants.filter(c=>byKey.has(c.id));
  const summary=facts([
   ['数据来源',live.example?'示例 / '+sourceName:health.location||live.location],['最近读取',health.when||'等待读取'],['最新核价日',db.asof||'待核'],
   ['品牌与系列',brands.length+' 个品牌 · '+items.length+' 个系列'],
-  ['分色记录',allVariants.length+' 条 · '+allVariants.filter(c=>c.hex).length+' 条有色值'],
-  ['规格报价',allOffers.length+' 条 · '+unassigned.length+' 条独立报价'],
+  ['系列分色',catalogVariants.length+' 条 · '+catalogVariants.filter(c=>c.hex).length+' 条有色值'],
+  ['规格报价',allOffers.length+' 条 · 其中 '+unassigned.length+' 条独立报价'],
   ['可算克价',allOffers.filter(o=>per(o)!==null).length+' 条']
  ]);
  return '<div class="fm-page"><section class="fm-panel"><div class="fm-subhead"><h2>数据与同步</h2><span class="fm-pill">本机运行 · Excel 只读</span></div><div class="fm-sync"><div><h3>工作簿信息</h3>'+summary+
@@ -237,8 +238,30 @@ function subscribe(){
  };
  channel.onerror=()=>{live.disconnected=true;probe()};
 }
+// Keep the decorative surface off the critical path. The small inline mask
+// continues to show the selected pigment while the local resource loads.
+async function loadSpool(){
+ for(let attempt=0;attempt<3;attempt++){
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),5000);
+  try{
+   const res=await fetch('spool-surface.png',{mode:'same-origin',credentials:'omit',cache:'no-store',signal:ctrl.signal});
+   if(!res.ok||res.headers.get('content-type')!=='image/png')continue;
+   const blob=await res.blob();
+   if(blob.size!==Number(res.headers.get('content-length'))||blob.size>750000)continue;
+   const url=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)
+   });
+   const img=new Image();img.src=url;await img.decode();
+   if(img.naturalWidth!==480||img.naturalHeight!==536)continue;
+   root.style.setProperty('--fm-surface','url("'+url+'")');return
+  }catch{/* Content and pricing stay usable if a local image fails. */}
+  finally{clearTimeout(timer)}
+  await new Promise(done=>setTimeout(done,100*(attempt+1)))
+ }
+}
 function startConnection(){
- starting();subscribe();
+ starting();loadSpool();subscribe();
  // The HTTP fallback also catches a missed filesystem event or a resumed browser.
  readLatest(false);
  setInterval(probe,4400);

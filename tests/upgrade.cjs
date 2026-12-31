@@ -19,7 +19,7 @@ module.exports=async({scratch,target,page,$,cash,click,text,wait,shot,wide,publi
  assert.equal(await $('[data-confirm]').count(),2);
  await shot('conflict');
  await click('[data-confirm="7"]');await cash(33);
- installCase('same-day-swap');await has('.fm-detail .fm-read','规格报价第 6 行');await cash(33);
+ await click('[data-do=info]');installCase('same-day-swap');await has('.fm-detail .fm-read','规格报价第 6 行');await cash(33);await click('[data-do=close-panel]');
  await reload('same-day-swap');await has('.fm-missing','同日多价');
  assert.equal(await $('.fm-cash').count(),0);
  await reload('promo-review');await has('.fm-missing','优惠条件不明确');
@@ -48,10 +48,10 @@ module.exports=async({scratch,target,page,$,cash,click,text,wait,shot,wide,publi
  for(const [k,v] of Object.entries({model:200,support:30,flush:20}))await $('#fm-'+k).fill(String(v));
  await wait('[data-total]','250 g');await wait('[data-cost]','¥12.00');await wait('[data-repeat]','¥15.00');
  assert.deepEqual(await $('[data-component]').allTextContents(),['¥9.60 / ¥12.00','¥1.44 / ¥1.80','¥0.96 / ¥1.20']);
- await shot('estimate');
+ await shot('estimate');await click('[data-do=close-panel]');
  await page.setViewportSize({width:390,height:844});
- await click('[data-pick="6"]');assert.equal(await wide(),0);await shot('estimate-narrow');
- await click('[data-do=back]');await page.setViewportSize({width:1440,height:1000});
+ await click('[data-pick="6"]');await click('[data-do=cost]');assert.equal(await wide(),0);await shot('estimate-narrow');
+ await click('[data-do=close-panel]');await click('[data-do=back]');await page.setViewportSize({width:1440,height:1000});await click('[data-do=cost]');
  await $('#fm-flush').fill('-1');await wait('[data-cost]','—');assert(await $('#fm-grams-msg').isVisible());
  await $('#fm-flush').fill('20');await click('[data-mode=total]');
  assert.equal(await $('#fm-support').count(),0);await wait('[data-total]','350 g');

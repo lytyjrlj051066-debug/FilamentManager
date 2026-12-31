@@ -1,4 +1,5 @@
 """Assemble the self-contained desktop UI. The build never opens a workbook."""
+import base64
 import hashlib
 import re
 from pathlib import Path
@@ -25,7 +26,8 @@ def source_digest():
     files = [ROOT / name for name in ("VERSION", "build.py", "desktop/compile.py", "desktop/Launcher.cs",
              "desktop/desktop.css", "desktop/desktop.js", "src/shell.html", "src/catalog.js", "src/pricing.js", "src/estimate.js", "src/quote.css",
              "src/interactions.js", "src/workbook.js", "src/catalog.css", "src/brand.css",
-             "src/adaptive.css", "src/motion.css")]
+             "src/adaptive.css", "src/motion.css", "src/bench.js", "src/pages.js",
+             "assets/spool-mask.png", "assets/spool-surface.png")]
     digest = hashlib.sha256()
     for file in files:
         digest.update(hashlib.sha256(file.read_bytes()).digest())
@@ -37,13 +39,21 @@ def read(name):
 
 
 def build(target):
-    style = "\n".join(read(x + ".css") for x in ["catalog", "brand", "adaptive", "motion", "quote"])
+    style = "\n".join(read(x + ".css") for x in ["catalog", "brand", "quote"])
     desk = ROOT / "desktop"
     style += "\n" + (desk / "desktop.css").read_text("utf-8")
+    style += "\n" + read("adaptive.css") + "\n" + read("motion.css")
+    for layer in ("mask", "surface"):
+        data = (ROOT / "assets" / ("spool-" + layer + ".png")).read_bytes()
+        if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) > 750_000:
+            raise ValueError("Invalid filament illustration layer")
+        if layer == "mask":
+            style = style.replace("@@SPOOL_MASK@@", base64.b64encode(data).decode("ascii"))
     shell = read("shell.html")
     connector = (desk / "desktop.js").read_text("utf-8")
     code = read("catalog.js").replace("/* CONNECTION */", connector)
     code = code.replace("/* PRICING */", read("pricing.js")).replace("/* ESTIMATE */", read("estimate.js"))
+    code = code.replace("/* BENCH */", read("bench.js")).replace("/* PAGES */", read("pages.js"))
     code = code.replace("/* INTERACTIONS */", read("interactions.js")).replace("@@VERSION@@", VERSION)
     parser = read("workbook.js")
     if "</script" in (code + parser).lower():

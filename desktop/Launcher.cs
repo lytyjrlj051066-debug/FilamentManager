@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -97,7 +98,7 @@ namespace FilamentManager {
     Workbook candidate;
     int picking;
     readonly string exampleFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "examples");
-    readonly byte[] page;
+    readonly byte[] page,compressedPage,spoolSurface;
     readonly TcpListener listener;
     readonly string host, origin, route;
     readonly Semaphore slots=new Semaphore(20,20);
@@ -109,11 +110,21 @@ namespace FilamentManager {
     int viewers;
     public string Url {get {return origin+route;}}
     public bool InUse {get {return Interlocked.CompareExchange(ref viewers,0,0)>0;}}
-    public LocalApp(string desktop, bool inspect = false) {
-        using(var file=Assembly.GetExecutingAssembly().GetManifestResourceStream("Manager.Page"))
+    static byte[] Resource(string name) {
+        using(var file=Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
         using(var output=new MemoryStream()) {
             if(file==null) throw new InvalidOperationException("应用资源缺失。");
-            file.CopyTo(output); page=output.ToArray();
+            file.CopyTo(output);
+            return output.ToArray();
+        }
+    }
+    public LocalApp(string desktop, bool inspect = false) {
+        page=Resource("Manager.Page");
+        spoolSurface=Resource("Manager.SpoolSurface");
+        using(var output=new MemoryStream()) {
+            using(var encoder=new GZipStream(output,CompressionMode.Compress,true))
+                encoder.Write(page,0,page.Length);
+            compressedPage=output.ToArray();
         }
         desktopFolder=desktop;
         audit=inspect;
@@ -199,7 +210,7 @@ namespace FilamentManager {
         if(failure!=null)throw new IOException("无法打开工作簿选择窗口。",failure);
         return selected;
     }
-    void ChangeSelection(string request,Dictionary<string,string> headers,NetworkStream stream){
+    void ChangeSelection(string request,Dictionary<string,string> headers,ReplyStream stream){
         if(request!="choose"&&request!="accept"&&request!="default"){Reject(stream);return;}
         if(Interlocked.CompareExchange(ref picking,1,0)!=0){
             Send(stream,"409 Conflict","text/plain",UTF8.GetBytes("selecting"));return;
@@ -283,16 +294,37 @@ namespace FilamentManager {
         "Cross-Origin-Resource-Policy: same-origin\r\n"+
         "Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=()\r\n"+
         "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n";
-    static void Write(NetworkStream stream,string payload) {
-        byte[] bytes=UTF8.GetBytes(payload);
-        stream.Write(bytes,0,bytes.Length);
+    // A single socket send can accept fewer bytes than requested. Track the
+    // actual progress even for the larger page and XLSX responses. Leave the
+    // socket lifetime to TcpClient so the final write can drain before close.
+    sealed class ReplyStream : NetworkStream {
+        internal ReplyStream(Socket socket) : base(socket, false) {}
+        internal void SendAll(byte[] data) {
+            int offset=0;
+            while(offset<data.Length) {
+                int sent=Socket.Send(data,offset,Math.Min(32768,data.Length-offset),SocketFlags.None);
+                if(sent<=0)throw new IOException("The local client disconnected.");
+                offset+=sent;
+            }
+        }
+        internal void Finish() {
+            Socket.Shutdown(SocketShutdown.Send);
+            // Browsers close after consuming the Content-Length bytes. Bound
+            // the wait so a stalled client cannot monopolize a worker.
+            Socket.Poll(350000,SelectMode.SelectRead);
+        }
     }
-    static void Send(NetworkStream stream,string code,string type,byte[] bytes,string more="") {
+    static void Write(ReplyStream stream,string payload) {
+        byte[] bytes=UTF8.GetBytes(payload);
+        stream.SendAll(bytes);
+    }
+    static void Send(ReplyStream stream,string code,string type,byte[] bytes,string more="") {
         Write(stream,"HTTP/1.1 "+code+"\r\n"+SharedHeaders+"Content-Type: "+type+"\r\n"+more+
             "Content-Length: "+bytes.Length.ToString(CultureInfo.InvariantCulture)+"\r\nConnection: close\r\n\r\n");
-        if(bytes.Length>0)stream.Write(bytes,0,bytes.Length);
+        stream.SendAll(bytes);
+        if(bytes.Length>=16384)stream.Finish();
     }
-    static void Reject(NetworkStream stream){
+    static void Reject(ReplyStream stream){
         Send(stream,"404 Not Found","text/plain; charset=utf-8",UTF8.GetBytes("Not found"));
     }
     void Serve(object state) {
@@ -301,7 +333,7 @@ namespace FilamentManager {
             c.NoDelay=true; c.ReceiveTimeout=2800;c.SendTimeout=5000;
             var endpoint=c.Client.RemoteEndPoint as IPEndPoint;
             if(endpoint==null||!IPAddress.IsLoopback(endpoint.Address))return;
-            using(NetworkStream s=c.GetStream()){
+            using(var s=new ReplyStream(c.Client)){
                 int left=24576;long until=age.ElapsedMilliseconds+4000;
                 var first=HeaderLine(s,ref left).Split(' ');
                 if(first.Length!=3||(first[0]!="GET"&&first[0]!="POST")||(first[2]!="HTTP/1.1"&&first[2]!="HTTP/1.0")||
@@ -342,7 +374,14 @@ namespace FilamentManager {
                 if(request=="book"&&!trustedRead){Reject(s);return;}
                 switch(request){
                     case "":
-                        Visit();Send(s,"200 OK","text/html; charset=utf-8",page);break;
+                        Visit();
+                        string accepts;
+                        bool gzip=headers.TryGetValue("Accept-Encoding",out accepts)&&
+                            Array.Exists(accepts.Split(','),value=>value.Trim().Equals("gzip",StringComparison.OrdinalIgnoreCase));
+                        Send(s,"200 OK","text/html; charset=utf-8",gzip?compressedPage:page,
+                            "Vary: Accept-Encoding\r\n"+(gzip?"Content-Encoding: gzip\r\n":""));break;
+                    case "spool-surface.png":
+                        Send(s,"200 OK","image/png",spoolSurface);break;
                     case "state":
                         Visit();Workbook active=source;
                         Send(s,"200 OK","text/plain; charset=utf-8",UTF8.GetBytes(active.Stamp()),trustedRead?SourceHeaders(active):"");break;
@@ -369,7 +408,7 @@ namespace FilamentManager {
         }finally{c.Close();slots.Release();}
     }
 
-    void Watch(TcpClient client,NetworkStream stream) {
+    void Watch(TcpClient client,ReplyStream stream) {
         if(!streams.WaitOne(0)){Send(stream,"503 Service Unavailable","text/plain",UTF8.GetBytes("busy"));return;}
         Interlocked.Increment(ref viewers); Visit();
         try {

@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 import os
 import ctypes
+import gzip
 import time
 import subprocess
 
@@ -55,6 +56,17 @@ if __name__=="__main__":
         book=folder/BOOK
         chosen.write_bytes(SAMPLE)
         with session(folder) as get:
+            page_header,raw=get("")
+            assert page_header.getheader("Content-Encoding") is None
+            coded,compressed=get("",extra={"Accept-Encoding":"gzip, deflate"})
+            assert coded.getheader("Content-Encoding")=="gzip"
+            assert len(compressed)<len(raw) and gzip.decompress(compressed)==raw
+            assert not get("",extra={"Accept-Encoding":"gzip;q=0"})[0].getheader("Content-Encoding")
+            asset=get("spool-surface.png")
+            assert asset[0].getheader("Content-Type")=="image/png"
+            assert asset[1]==(ROOT/"assets"/"spool-surface.png").read_bytes()
+            assert len(compressed)<100*1024
+            print("PASS full uncompressed and gzip pages, immutable embedded spool bytes",len(raw),len(compressed))
             assert get("state")[1]==b"missing"
             get("book",503)
             get("choose",404)

@@ -1,16 +1,14 @@
 # 3D打印耗材管家 · FilamentManager
 
-**本地版 v1.2.0 · 朱砂双栏**　左侧筛选耗材，右侧选色、切换无盘和含盘、输入用量查看材料费。分色报价可直接加入对比，同时查看最多三种规格。程序从本机只读加载 Excel，保存后自动同步。
+**v1.2.0 · 朱砂双栏**　左侧筛选耗材，右侧选色、切换无盘和含盘、输入用量查看材料费。分色报价可直接加入对比，同时查看最多三种规格。程序从本机只读加载 Excel，保存后自动同步。
 
-当前版本可按[构建说明](BUILD.md)在本机生成便携包。以下链接指向此前发布的版本。
-
-**[Windows x64 便携版 v1.0.0](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.0.0/FilamentManager-v1.0.0-win-x64.zip)**　·　[发布说明](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/tag/v1.0.0)　·　[SHA-256](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.0.0/SHA256SUMS.txt)　·　[示例表格](examples/3D打印耗材整理表.xlsx)
+**[下载 Windows x64 便携版 v1.2.0](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.2.0/FilamentManager-v1.2.0-win-x64.zip)**　·　[更新说明](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/tag/v1.2.0)　·　[SHA-256](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.2.0/SHA256SUMS.txt)　·　[示例表格](examples/3D打印耗材整理表.xlsx)　·　[历史版本](https://github.com/lytyjrlj051066-debug/FilamentManager/releases)
 
 ![用虚构示例体验耗材清单、分色报价、温度和设备适配](docs/catalog.png)
 
 ## 先试一次
 
-1. 完整解压本地构建的 Windows 压缩包，双击 `FilamentManager.exe`。无需安装 Python、Node.js 或 Excel 即可查阅。
+1. 下载并完整解压上方的 Windows 便携包，双击 `FilamentManager.exe`。无需安装 Python、Node.js 或 Excel 即可查阅。
 2. 桌面没有 `3D打印耗材整理表.xlsx` 时，点 **浏览虚构示例**。如果已有同名表，程序会直接读取，请保留原表。
 3. 搜索 **SC01**，在右侧 **用料** 中输入 **250** 克。将盘型从无盘切换到含盘，观察材料费变化。
 
@@ -20,6 +18,10 @@
 | 珊瑚红 · 含盘 | ¥58.00 | 1,000 g | ¥0.0580 | ¥14.50 |
 
 界面截图来自实际程序。示例中有 3 个虚构品牌、12 个系列、39 条分色记录和 63 条报价。**示例价格、温度和适配信息仅供体验，请勿据此采购或打印。**
+
+## 从旧版升级
+
+关闭旧版页面，把新版解压到新目录。原有桌面工作簿可直接沿用，无须修改表头。曾经自选工作簿的用户，点新版右上角的同步状态，重新选择原文件。请保留旧版目录，确认新版本读表正常后再决定是否移除旧版。
 
 ## 怎么选材
 
@@ -59,7 +61,7 @@
 - 程序只在本机 `127.0.0.1` 提供页面。启动后读取桌面默认表或上次选定的本机工作簿，只有点击示例时才读取随包示例。不会向项目服务器上传表格，也不会自动访问电商平台。点击表内链接会访问相应网站。
 - 自选工作簿路径单独保存在程序旁的 `workbook.local.txt`，请勿分享此文件。筛选、对比和手填试算仅保存在当前页面内存中。保存工作簿时尽量保留所选规格，刷新或重开页面时重置。浏览器、操作系统和桌面云同步服务仍按各自设置运行。
 - 关闭最后一个页面后约一分钟自动退出。移除时删除解压目录即可，自己的 Excel 单独保留。没有安装器、开机自启或常驻系统服务。
-- 此版本未做代码签名。请从 Releases 下载便携包并对照校验值。源码归档需要自行构建。
+- Windows 程序未做代码签名。请从 Releases 下载便携包并对照校验值。源码压缩包需按[构建说明](BUILD.md)自行构建。
 
 ## 项目资料
 
@@ -69,4 +71,4 @@
 
 ## English
 
-FilamentManager is a Windows x64 viewer for a local 3D printing filament workbook. Compare colors, price per gram, material costs and printer compatibility. The interface and template are in Chinese. [Download the earlier v1.0.0 ZIP](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.0.0/FilamentManager-v1.0.0-win-x64.zip), extract it and run `FilamentManager.exe`. With no matching Desktop file, click **浏览虚构示例** to explore fictional data. Never overwrite an existing workbook with the example.
+FilamentManager is a Windows x64 viewer for a local 3D printing filament workbook. Compare colors, price per gram, material costs and printer compatibility. The interface and template are in Chinese. [Download v1.2.0 for Windows x64](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.2.0/FilamentManager-v1.2.0-win-x64.zip), extract it and run `FilamentManager.exe`. With no matching Desktop file, click **浏览虚构示例** to explore fictional data. Keep your own workbook separate from the sample. [Release notes and checksums](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/tag/v1.2.0).

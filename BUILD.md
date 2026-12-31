@@ -1,6 +1,6 @@
 # 构建与测试
 
-以下步骤适用于从源码构建 v1.2.0 本地便携包。公开发行记录独立管理。
+以下步骤用于从源码构建和验证 v1.2.0。直接使用程序请[下载 Windows x64 便携包](https://github.com/lytyjrlj051066-debug/FilamentManager/releases/download/v1.2.0/FilamentManager-v1.2.0-win-x64.zip)。
 
 ## 环境
 
